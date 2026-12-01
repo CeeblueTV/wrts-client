@@ -729,11 +729,13 @@ export class Player extends EventEmitter implements IPlaying, ICMCD {
     }
 
     /**
-     * @override
-     * {@inheritDoc IPlaying.passthroughCMAF}
+     * Source is CMAF and passthrough it to MSE, it's a debugging mode
+     * activable when you set {@link Connect.Params | Connect.Params.mediaExt} to 'cmaf',
+     * or when the endPoint URL gives this extension (in its path or with `?ext=cmaf`).
+     * Undefined while no source is created.
      */
     get passthroughCMAF(): boolean | undefined {
-        return this._passthroughCMAF;
+        return this._source?.passthroughCMAF;
     }
 
     /**
@@ -777,7 +779,6 @@ export class Player extends EventEmitter implements IPlaying, ICMCD {
     private _mediaKeysStopping?: Promise<unknown>;
     private _playbackSpeed: ByteRate;
     private _playbackPrevTime?: number;
-    private _passthroughCMAF?: boolean;
     private _previousBufferAmount: number;
     private _stallCount: number = 0;
     private _droppedVideoFrames: number = 0;
@@ -891,22 +892,6 @@ export class Player extends EventEmitter implements IPlaying, ICMCD {
         this.log('buffering...').info();
         this._buffering = true;
         this._video.pause();
-
-        // process params, the .cmaf extension can also come from the endPoint URL (?ext= or path)
-        let mediaExt = params.mediaExt;
-        if (!mediaExt) {
-            try {
-                const url = new URL(params.endPoint);
-                mediaExt = url.searchParams.get('ext') ?? Util.getExtension(Util.getFile(url.pathname));
-            } catch (_) {
-                // a host without path, no extension
-            }
-        }
-        this._passthroughCMAF = Util.trimStart(mediaExt?.toLowerCase() ?? '', '.') === 'cmaf';
-        if (this._passthroughCMAF) {
-            // Rename it to mp4, cmaf is usefull only to debug reason for bypassing a CMAF source
-            params.mediaExt = 'mp4';
-        }
 
         // Create media source
         this._mediaSource = this._newMediaSource();
@@ -1296,7 +1281,6 @@ export class Player extends EventEmitter implements IPlaying, ICMCD {
         this._droppedFramePerSecond.clear();
         this._bufferLimitHighAuto?.reset();
         this._bufferMeasure = new BufferMeasure();
-        this._passthroughCMAF = undefined;
         this._buffering = false;
         this._paused = false;
         this._source = undefined;
