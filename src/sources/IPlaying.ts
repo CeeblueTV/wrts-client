@@ -203,12 +203,6 @@ export interface IPlaying extends EventEmitter {
     get maximumResolution(): Media.Resolution | null;
 
     /**
-     * Source is CMAF and passthrough it to MSE, it's a debugging mode
-     * activable when you set {@link utils.Connect.Params | Connect.Params.mediaExt} to 'cmaf'
-     */
-    get passthroughCMAF(): boolean | undefined;
-
-    /**
      * Indicates whether tracks can be combined in the same request,
      * by default tracks are combinable to optimize the number of requests
      */
