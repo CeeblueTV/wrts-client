@@ -124,7 +124,6 @@ export class MediaKeysEngine extends MediaKeysConfig {
     private _initDataMap: Map<string, SessionHandlers> = new Map();
     private _keyIdToTracks: Map<string, Array<number>> = new Map();
     private _fairplayAssetIds: WeakMap<MediaKeySession, string> = new WeakMap();
-    private _certificate?: Uint8Array;
     private _isStarted: boolean = false;
     private _stopping: boolean = false;
     private _encryptedHandler: (event: MediaEncryptedEvent) => void;
@@ -253,7 +252,6 @@ export class MediaKeysEngine extends MediaKeysConfig {
                         this._keySystemConfig = undefined;
                         this._keyIdToTracks.clear();
                         this._fairplayAssetIds = new WeakMap();
-                        this._certificate = undefined;
                         this._isStarted = false;
                         this._stopping = false;
                         this._mediaKeysPromise = undefined;
@@ -267,9 +265,9 @@ export class MediaKeysEngine extends MediaKeysConfig {
     }
 
     /**
-     * Request the key system access and create the MediaKeys
+     * Create the MediaKeys of the first configured key system that works, with its certificate set
      */
-    private async _requestKeySystemAccess(): Promise<MediaKeySystemAccess> {
+    private async _createMediaKeys(): Promise<MediaKeys> {
         // Build a map of key system => array of configurations.
         const keySystemConfigMap = new Map<string, MediaKeySystemConfiguration[]>();
         for (const [keySystem, keySystemConfig] of this._settings.entries()) {
@@ -277,10 +275,8 @@ export class MediaKeysEngine extends MediaKeysConfig {
             keySystemConfigMap.set(keySystem, configurations);
         }
 
-        // a certificate from a previous attempt must not reach another key system
-        this._certificate = undefined;
-
         // Try each key system with its array of configurations.
+        // A certificate that fails moves on to the next one, its error is reported only if none works
         let certificateError: Error | undefined;
         for (const [keySystem, configs] of keySystemConfigMap.entries()) {
             let keySystemAccess: MediaKeySystemAccess;
@@ -295,6 +291,7 @@ export class MediaKeysEngine extends MediaKeysConfig {
             const keySystemConfig = this._settings.get(keySystem);
 
             // Optionally, handle certificate loading if needed
+            let certificate: Uint8Array | undefined;
             if (keySystemConfig && typeof keySystemConfig !== 'string' && keySystemConfig.certificate) {
                 const certificateConfig = MediaKeysConfig.normalizeCertificate(keySystemConfig.certificate);
                 if (certificateConfig.url) {
@@ -305,32 +302,47 @@ export class MediaKeysEngine extends MediaKeysConfig {
                         if (!response.ok) {
                             throw new Error(httpErrorReason(response));
                         }
-                        const certificate = new Uint8Array(await response.arrayBuffer());
+                        certificate = new Uint8Array(await response.arrayBuffer());
                         if (!certificate.byteLength) {
-                            // setServerCertificate rejects an empty certificate, a load failure keeps the fallback
+                            // setServerCertificate rejects an empty certificate, reported as a load failure
                             throw new Error('empty response');
                         }
-                        this._certificate = certificate;
+                        this.log(`${keySystem} certificate received, size ${certificate.byteLength}`).info();
                     } catch (err) {
-                        // another configured key system can still work: its error is reported only if none does
                         const reason = errorReason(err);
                         // the URL stays in the log, it can carry a token the app should not get in its errors
                         certificateError ??= new Error(`${keySystem} certificate not loaded (${reason})`);
                         this.log(`${keySystem} certificate not loaded from ${certificateConfig.url} (${reason})`).warn();
                         continue;
                     }
-                    this.log(`${keySystem} certificate received, size ${this._certificate.byteLength}`).info();
                 } else if (certificateConfig.data) {
                     this.log(`${keySystem} certificate loaded from settings`).info();
-                    this._certificate = certificateConfig.data;
+                    certificate = certificateConfig.data;
                 } else {
                     this.log(`${keySystem} certificate settings ignored because neither url nor data is provided`).warn();
                 }
             }
 
+            const mediaKeys = await keySystemAccess.createMediaKeys();
+            if (certificate) {
+                // only false means "no certificate support", any rejection (NotSupportedError too) is a refusal
+                let supported: boolean;
+                try {
+                    supported = await mediaKeys.setServerCertificate(certificate as Uint8Array<ArrayBuffer>);
+                } catch (err) {
+                    const reason = errorReason(err);
+                    certificateError ??= new Error(`${keySystem} certificate refused (${reason})`);
+                    this.log(`${keySystem} certificate refused (${reason})`).warn();
+                    continue;
+                }
+                if (!supported) {
+                    this.log(`${keySystem} doesn't use a server certificate, ignored`).warn();
+                }
+            }
+
             this._keySystem = keySystem;
             this._keySystemConfig = keySystemConfig;
-            return keySystemAccess;
+            return mediaKeys;
         }
         throw certificateError ?? new Error('No supported key system found');
     }
@@ -353,30 +365,15 @@ export class MediaKeysEngine extends MediaKeysConfig {
                     return;
                 }
 
-                this._requestKeySystemAccess()
-                    .then(keySystemAccess => keySystemAccess.createMediaKeys())
+                this._createMediaKeys()
                     .then(createdMediaKeys => {
                         if (this._stopping || !this._isStarted) {
                             resolve();
                             return;
                         }
-                        // the certificate is set before the MediaKeys are attached, and its refusal reported
-                        // only false means "no certificate support", any rejection (NotSupportedError too) is a refusal
-                        const certificateSet = this._certificate
-                            ? createdMediaKeys.setServerCertificate(this._certificate as Uint8Array<ArrayBuffer>).then(
-                                  supported => {
-                                      if (!supported) {
-                                          this.log(`${this._keySystem} doesn't use a server certificate, ignored`).warn();
-                                      }
-                                  },
-                                  (error: unknown) => {
-                                      throw new Error(`${this._keySystem} certificate refused (${errorReason(error)})`);
-                                  }
-                              )
-                            : Promise.resolve();
                         // returned: the setup is still in progress until the attach has ended, a stop() must wait for it
-                        return certificateSet
-                            .then(() => this._video.setMediaKeys(createdMediaKeys))
+                        return this._video
+                            .setMediaKeys(createdMediaKeys)
                             .then(() => {
                                 if (this._stopping || !this._isStarted) {
                                     this._video
