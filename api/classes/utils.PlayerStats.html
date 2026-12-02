@@ -17,14 +17,14 @@ Variables remain undefined if they are not present in the stats for the current 
 (for example, 'latency' is undefined for webrtc).
 Includes the toCmcd() method to convert stats into a CMCD payload.</p>
 </div></section>
-<section class="tsd-panel tsd-hierarchy" data-refl="3077">
+<section class="tsd-panel tsd-hierarchy" data-refl="3093">
 <h4>Hierarchy (<a href="../hierarchy.html#utils.PlayerStats">View Summary</a>)</h4>
 <ul class="tsd-hierarchy">
 <li class="tsd-hierarchy-item"><a href="utils.Loggable.html" class="tsd-signature-type tsd-kind-class">Loggable</a>
 <ul class="tsd-hierarchy">
 <li class="tsd-hierarchy-item"><span class="tsd-hierarchy-target">PlayerStats</span></li></ul></li></ul></section><aside class="tsd-sources">
 <ul>
-<li>Defined in node_modules/@ceeblue/web-utils/dist/web-utils.d.ts:1285</li></ul></aside>
+<li>Defined in node_modules/@ceeblue/web-utils/dist/web-utils.d.ts:1346</li></ul></aside>
 <section class="tsd-panel-group tsd-index-group">
 <section class="tsd-panel tsd-index-panel">
 <details class="tsd-index-content tsd-accordion" open><summary class="tsd-accordion-summary tsd-index-summary"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><use href="../assets/icons.svg#icon-chevronDown"></use></svg>
@@ -52,6 +52,7 @@ Includes the toCmcd() method to convert stats into a CMCD payload.</p>
 <a href="#playbackrate" class="tsd-index-link tsd-is-external"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>playback<wbr/>Rate?</span></a>
 <a href="#playbackspeed" class="tsd-index-link tsd-is-external"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>playback<wbr/>Speed?</span></a>
 <a href="#protocol" class="tsd-index-link tsd-is-external"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>protocol?</span></a>
+<a href="#recvbyterate" class="tsd-index-link tsd-is-external"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>recv<wbr/>Byte<wbr/>Rate?</span></a>
 <a href="#rtt" class="tsd-index-link tsd-is-external"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>rtt?</span></a>
 <a href="#skippedaudio" class="tsd-index-link tsd-is-external"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>skipped<wbr/>Audio?</span></a>
 <a href="#skippedvideo" class="tsd-index-link tsd-is-external"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>skipped<wbr/>Video?</span></a>
@@ -63,7 +64,8 @@ Includes the toCmcd() method to convert stats into a CMCD payload.</p>
 </div></section>
 <section class="tsd-index-section">
 <h3 class="tsd-index-heading tsd-anchor-link" id="methods">Methods<a href="#methods" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
-<div class="tsd-index-list"><a href="#tocmcd" class="tsd-index-link tsd-is-external"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>to<wbr/>Cmcd</span></a>
+<div class="tsd-index-list"><a href="#getrecvbyterate" class="tsd-index-link tsd-is-external"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>get<wbr/>Recv<wbr/>Byte<wbr/>Rate</span></a>
+<a href="#tocmcd" class="tsd-index-link tsd-is-external"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>to<wbr/>Cmcd</span></a>
 </div></section></div></details></section></section>
 <details class="tsd-panel-group tsd-member-group tsd-accordion" open><summary class="tsd-accordion-summary" data-key="section-Constructors"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><use href="../assets/icons.svg#icon-chevronDown"></use></svg>
 <h2 class="tsd-anchor-link" id="constructors-1">Constructors<a href="#constructors-1" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h2></summary>
@@ -83,52 +85,52 @@ Includes the toCmcd() method to convert stats into a CMCD payload.</p>
 <h3 class="tsd-anchor-link" id="audiobyterate"><code class="tsd-tag">Optional</code><span>audio<wbr/>Byte<wbr/>Rate</span><a href="#audiobyterate" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <div class="tsd-signature"><span class="tsd-kind-property">audioByteRate</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">number</span></div><aside class="tsd-sources">
 <ul>
-<li>Defined in node_modules/@ceeblue/web-utils/dist/web-utils.d.ts:1297</li></ul></aside></section>
+<li>Defined in node_modules/@ceeblue/web-utils/dist/web-utils.d.ts:1358</li></ul></aside></section>
 <section class="tsd-panel tsd-member tsd-is-external">
 <h3 class="tsd-anchor-link" id="audiopersecond"><code class="tsd-tag">Optional</code><span>audio<wbr/>Per<wbr/>Second</span><a href="#audiopersecond" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <div class="tsd-signature"><span class="tsd-kind-property">audioPerSecond</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">number</span></div><aside class="tsd-sources">
 <ul>
-<li>Defined in node_modules/@ceeblue/web-utils/dist/web-utils.d.ts:1305</li></ul></aside></section>
+<li>Defined in node_modules/@ceeblue/web-utils/dist/web-utils.d.ts:1367</li></ul></aside></section>
 <section class="tsd-panel tsd-member tsd-is-external">
 <h3 class="tsd-anchor-link" id="audiotrackbandwidth"><code class="tsd-tag">Optional</code><span>audio<wbr/>Track<wbr/>Bandwidth</span><a href="#audiotrackbandwidth" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <div class="tsd-signature"><span class="tsd-kind-property">audioTrackBandwidth</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">number</span></div><aside class="tsd-sources">
 <ul>
-<li>Defined in node_modules/@ceeblue/web-utils/dist/web-utils.d.ts:1303</li></ul></aside></section>
+<li>Defined in node_modules/@ceeblue/web-utils/dist/web-utils.d.ts:1365</li></ul></aside></section>
 <section class="tsd-panel tsd-member tsd-is-external">
 <h3 class="tsd-anchor-link" id="audiotrackid"><code class="tsd-tag">Optional</code><span>audio<wbr/>Track<wbr/>Id</span><a href="#audiotrackid" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <div class="tsd-signature"><span class="tsd-kind-property">audioTrackId</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">number</span></div><aside class="tsd-sources">
 <ul>
-<li>Defined in node_modules/@ceeblue/web-utils/dist/web-utils.d.ts:1302</li></ul></aside></section>
+<li>Defined in node_modules/@ceeblue/web-utils/dist/web-utils.d.ts:1364</li></ul></aside></section>
 <section class="tsd-panel tsd-member tsd-is-external">
 <h3 class="tsd-anchor-link" id="bufferamount"><code class="tsd-tag">Optional</code><span>buffer<wbr/>Amount</span><a href="#bufferamount" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <div class="tsd-signature"><span class="tsd-kind-property">bufferAmount</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">number</span></div><aside class="tsd-sources">
 <ul>
-<li>Defined in node_modules/@ceeblue/web-utils/dist/web-utils.d.ts:1289</li></ul></aside></section>
+<li>Defined in node_modules/@ceeblue/web-utils/dist/web-utils.d.ts:1350</li></ul></aside></section>
 <section class="tsd-panel tsd-member tsd-is-external">
 <h3 class="tsd-anchor-link" id="buffering"><code class="tsd-tag">Optional</code><span>buffering</span><a href="#buffering" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <div class="tsd-signature"><span class="tsd-kind-property">buffering</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">boolean</span></div><aside class="tsd-sources">
 <ul>
-<li>Defined in node_modules/@ceeblue/web-utils/dist/web-utils.d.ts:1288</li></ul></aside></section>
+<li>Defined in node_modules/@ceeblue/web-utils/dist/web-utils.d.ts:1349</li></ul></aside></section>
 <section class="tsd-panel tsd-member tsd-is-external">
 <h3 class="tsd-anchor-link" id="currenttime"><code class="tsd-tag">Optional</code><span>current<wbr/>Time</span><a href="#currenttime" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <div class="tsd-signature"><span class="tsd-kind-property">currentTime</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">number</span></div><aside class="tsd-sources">
 <ul>
-<li>Defined in node_modules/@ceeblue/web-utils/dist/web-utils.d.ts:1287</li></ul></aside></section>
+<li>Defined in node_modules/@ceeblue/web-utils/dist/web-utils.d.ts:1348</li></ul></aside></section>
 <section class="tsd-panel tsd-member tsd-is-external">
 <h3 class="tsd-anchor-link" id="databyterate"><code class="tsd-tag">Optional</code><span>data<wbr/>Byte<wbr/>Rate</span><a href="#databyterate" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <div class="tsd-signature"><span class="tsd-kind-property">dataByteRate</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">number</span></div><aside class="tsd-sources">
 <ul>
-<li>Defined in node_modules/@ceeblue/web-utils/dist/web-utils.d.ts:1299</li></ul></aside></section>
+<li>Defined in node_modules/@ceeblue/web-utils/dist/web-utils.d.ts:1360</li></ul></aside></section>
 <section class="tsd-panel tsd-member tsd-is-external">
 <h3 class="tsd-anchor-link" id="jitter"><code class="tsd-tag">Optional</code><span>jitter</span><a href="#jitter" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <div class="tsd-signature"><span class="tsd-kind-property">jitter</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">number</span></div><aside class="tsd-sources">
 <ul>
-<li>Defined in node_modules/@ceeblue/web-utils/dist/web-utils.d.ts:1292</li></ul></aside></section>
+<li>Defined in node_modules/@ceeblue/web-utils/dist/web-utils.d.ts:1353</li></ul></aside></section>
 <section class="tsd-panel tsd-member tsd-is-external">
 <h3 class="tsd-anchor-link" id="latency"><code class="tsd-tag">Optional</code><span>latency</span><a href="#latency" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <div class="tsd-signature"><span class="tsd-kind-property">latency</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">number</span></div><aside class="tsd-sources">
 <ul>
-<li>Defined in node_modules/@ceeblue/web-utils/dist/web-utils.d.ts:1290</li></ul></aside></section>
+<li>Defined in node_modules/@ceeblue/web-utils/dist/web-utils.d.ts:1351</li></ul></aside></section>
 <section class="tsd-panel tsd-member tsd-is-inherited tsd-is-external">
 <h3 class="tsd-anchor-link" id="log"><span>log</span><a href="#log" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <div class="tsd-signature"><span class="tsd-kind-property">log</span><span class="tsd-signature-symbol">:</span> <a href="../interfaces/utils.ILog.html" class="tsd-signature-type tsd-kind-interface">ILog</a></div>
@@ -142,75 +144,93 @@ Includes the toCmcd() method to convert stats into a CMCD payload.</p>
 </div></div><aside class="tsd-sources">
 <p>Inherited from <a href="utils.Loggable.html">Loggable</a>.<a href="utils.Loggable.html#log">log</a></p>
 <ul>
-<li>Defined in node_modules/@ceeblue/web-utils/dist/web-utils.d.ts:179</li></ul></aside></section>
+<li>Defined in node_modules/@ceeblue/web-utils/dist/web-utils.d.ts:207</li></ul></aside></section>
 <section class="tsd-panel tsd-member tsd-is-external">
 <h3 class="tsd-anchor-link" id="lostpacketcount"><code class="tsd-tag">Optional</code><span>lost<wbr/>Packet<wbr/>Count</span><a href="#lostpacketcount" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <div class="tsd-signature"><span class="tsd-kind-property">lostPacketCount</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">number</span></div><aside class="tsd-sources">
 <ul>
-<li>Defined in node_modules/@ceeblue/web-utils/dist/web-utils.d.ts:1306</li></ul></aside></section>
+<li>Defined in node_modules/@ceeblue/web-utils/dist/web-utils.d.ts:1368</li></ul></aside></section>
 <section class="tsd-panel tsd-member tsd-is-external">
 <h3 class="tsd-anchor-link" id="nackcount"><code class="tsd-tag">Optional</code><span>nack<wbr/>Count</span><a href="#nackcount" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <div class="tsd-signature"><span class="tsd-kind-property">nackCount</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">number</span></div><aside class="tsd-sources">
 <ul>
-<li>Defined in node_modules/@ceeblue/web-utils/dist/web-utils.d.ts:1307</li></ul></aside></section>
+<li>Defined in node_modules/@ceeblue/web-utils/dist/web-utils.d.ts:1369</li></ul></aside></section>
 <section class="tsd-panel tsd-member tsd-is-external">
 <h3 class="tsd-anchor-link" id="playbackrate"><code class="tsd-tag">Optional</code><span>playback<wbr/>Rate</span><a href="#playbackrate" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <div class="tsd-signature"><span class="tsd-kind-property">playbackRate</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">number</span></div><aside class="tsd-sources">
 <ul>
-<li>Defined in node_modules/@ceeblue/web-utils/dist/web-utils.d.ts:1296</li></ul></aside></section>
+<li>Defined in node_modules/@ceeblue/web-utils/dist/web-utils.d.ts:1357</li></ul></aside></section>
 <section class="tsd-panel tsd-member tsd-is-external">
 <h3 class="tsd-anchor-link" id="playbackspeed"><code class="tsd-tag">Optional</code><span>playback<wbr/>Speed</span><a href="#playbackspeed" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <div class="tsd-signature"><span class="tsd-kind-property">playbackSpeed</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">number</span></div><aside class="tsd-sources">
 <ul>
-<li>Defined in node_modules/@ceeblue/web-utils/dist/web-utils.d.ts:1295</li></ul></aside></section>
+<li>Defined in node_modules/@ceeblue/web-utils/dist/web-utils.d.ts:1356</li></ul></aside></section>
 <section class="tsd-panel tsd-member tsd-is-external">
 <h3 class="tsd-anchor-link" id="protocol"><code class="tsd-tag">Optional</code><span>protocol</span><a href="#protocol" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <div class="tsd-signature"><span class="tsd-kind-property">protocol</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">string</span></div><aside class="tsd-sources">
 <ul>
-<li>Defined in node_modules/@ceeblue/web-utils/dist/web-utils.d.ts:1286</li></ul></aside></section>
+<li>Defined in node_modules/@ceeblue/web-utils/dist/web-utils.d.ts:1347</li></ul></aside></section>
+<section class="tsd-panel tsd-member tsd-is-external">
+<h3 class="tsd-anchor-link" id="recvbyterate"><code class="tsd-tag">Optional</code><span>recv<wbr/>Byte<wbr/>Rate</span><a href="#recvbyterate" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
+<div class="tsd-signature"><span class="tsd-kind-property">recvByteRate</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">number</span></div><aside class="tsd-sources">
+<ul>
+<li>Defined in node_modules/@ceeblue/web-utils/dist/web-utils.d.ts:1361</li></ul></aside></section>
 <section class="tsd-panel tsd-member tsd-is-external">
 <h3 class="tsd-anchor-link" id="rtt"><code class="tsd-tag">Optional</code><span>rtt</span><a href="#rtt" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <div class="tsd-signature"><span class="tsd-kind-property">rtt</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">number</span></div><aside class="tsd-sources">
 <ul>
-<li>Defined in node_modules/@ceeblue/web-utils/dist/web-utils.d.ts:1291</li></ul></aside></section>
+<li>Defined in node_modules/@ceeblue/web-utils/dist/web-utils.d.ts:1352</li></ul></aside></section>
 <section class="tsd-panel tsd-member tsd-is-external">
 <h3 class="tsd-anchor-link" id="skippedaudio"><code class="tsd-tag">Optional</code><span>skipped<wbr/>Audio</span><a href="#skippedaudio" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <div class="tsd-signature"><span class="tsd-kind-property">skippedAudio</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">number</span></div><aside class="tsd-sources">
 <ul>
-<li>Defined in node_modules/@ceeblue/web-utils/dist/web-utils.d.ts:1294</li></ul></aside></section>
+<li>Defined in node_modules/@ceeblue/web-utils/dist/web-utils.d.ts:1355</li></ul></aside></section>
 <section class="tsd-panel tsd-member tsd-is-external">
 <h3 class="tsd-anchor-link" id="skippedvideo"><code class="tsd-tag">Optional</code><span>skipped<wbr/>Video</span><a href="#skippedvideo" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <div class="tsd-signature"><span class="tsd-kind-property">skippedVideo</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">number</span></div><aside class="tsd-sources">
 <ul>
-<li>Defined in node_modules/@ceeblue/web-utils/dist/web-utils.d.ts:1293</li></ul></aside></section>
+<li>Defined in node_modules/@ceeblue/web-utils/dist/web-utils.d.ts:1354</li></ul></aside></section>
 <section class="tsd-panel tsd-member tsd-is-external">
 <h3 class="tsd-anchor-link" id="stallcount"><code class="tsd-tag">Optional</code><span>stall<wbr/>Count</span><a href="#stallcount" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <div class="tsd-signature"><span class="tsd-kind-property">stallCount</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">number</span></div><aside class="tsd-sources">
 <ul>
-<li>Defined in node_modules/@ceeblue/web-utils/dist/web-utils.d.ts:1308</li></ul></aside></section>
+<li>Defined in node_modules/@ceeblue/web-utils/dist/web-utils.d.ts:1370</li></ul></aside></section>
 <section class="tsd-panel tsd-member tsd-is-external">
 <h3 class="tsd-anchor-link" id="videobyterate"><code class="tsd-tag">Optional</code><span>video<wbr/>Byte<wbr/>Rate</span><a href="#videobyterate" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <div class="tsd-signature"><span class="tsd-kind-property">videoByteRate</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">number</span></div><aside class="tsd-sources">
 <ul>
-<li>Defined in node_modules/@ceeblue/web-utils/dist/web-utils.d.ts:1298</li></ul></aside></section>
+<li>Defined in node_modules/@ceeblue/web-utils/dist/web-utils.d.ts:1359</li></ul></aside></section>
 <section class="tsd-panel tsd-member tsd-is-external">
 <h3 class="tsd-anchor-link" id="videopersecond"><code class="tsd-tag">Optional</code><span>video<wbr/>Per<wbr/>Second</span><a href="#videopersecond" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <div class="tsd-signature"><span class="tsd-kind-property">videoPerSecond</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">number</span></div><aside class="tsd-sources">
 <ul>
-<li>Defined in node_modules/@ceeblue/web-utils/dist/web-utils.d.ts:1304</li></ul></aside></section>
+<li>Defined in node_modules/@ceeblue/web-utils/dist/web-utils.d.ts:1366</li></ul></aside></section>
 <section class="tsd-panel tsd-member tsd-is-external">
 <h3 class="tsd-anchor-link" id="videotrackbandwidth"><code class="tsd-tag">Optional</code><span>video<wbr/>Track<wbr/>Bandwidth</span><a href="#videotrackbandwidth" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <div class="tsd-signature"><span class="tsd-kind-property">videoTrackBandwidth</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">number</span></div><aside class="tsd-sources">
 <ul>
-<li>Defined in node_modules/@ceeblue/web-utils/dist/web-utils.d.ts:1301</li></ul></aside></section>
+<li>Defined in node_modules/@ceeblue/web-utils/dist/web-utils.d.ts:1363</li></ul></aside></section>
 <section class="tsd-panel tsd-member tsd-is-external">
 <h3 class="tsd-anchor-link" id="videotrackid"><code class="tsd-tag">Optional</code><span>video<wbr/>Track<wbr/>Id</span><a href="#videotrackid" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <div class="tsd-signature"><span class="tsd-kind-property">videoTrackId</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">number</span></div><aside class="tsd-sources">
 <ul>
-<li>Defined in node_modules/@ceeblue/web-utils/dist/web-utils.d.ts:1300</li></ul></aside></section></section></details>
+<li>Defined in node_modules/@ceeblue/web-utils/dist/web-utils.d.ts:1362</li></ul></aside></section></section></details>
 <details class="tsd-panel-group tsd-member-group tsd-accordion" open><summary class="tsd-accordion-summary" data-key="section-Methods"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><use href="../assets/icons.svg#icon-chevronDown"></use></svg>
 <h2 class="tsd-anchor-link" id="methods-1">Methods<a href="#methods-1" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h2></summary>
 <section>
+<section class="tsd-panel tsd-member tsd-is-external">
+<h3 class="tsd-anchor-link" id="getrecvbyterate"><span>get<wbr/>Recv<wbr/>Byte<wbr/>Rate</span><a href="#getrecvbyterate" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
+<ul class="tsd-signatures tsd-is-external">
+<li class="tsd-is-external">
+<div class="tsd-signature tsd-anchor-link" id="getrecvbyterate-1"><span class="tsd-kind-call-signature">getRecvByteRate</span><span class="tsd-signature-symbol">()</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">number</span> <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">undefined</span><a href="#getrecvbyterate-1" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></div>
+<div class="tsd-description">
+<div class="tsd-comment tsd-typography"><p>Computes the current received Bps: <a href="#recvbyterate" class="tsd-kind-property">recvByteRate</a> when a source measured it, else the sum of the audio,
+video and data byte rates</p>
+</div>
+<h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">number</span> <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">undefined</span></h4><p>the received Bps, undefined when neither <a href="#recvbyterate" class="tsd-kind-property">recvByteRate</a> nor any of the byte rates is known</p>
+<aside class="tsd-sources">
+<ul>
+<li>Defined in node_modules/@ceeblue/web-utils/dist/web-utils.d.ts:1376</li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member tsd-is-external">
 <h3 class="tsd-anchor-link" id="tocmcd"><span>to<wbr/>Cmcd</span><a href="#tocmcd" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures tsd-is-external">
@@ -234,7 +254,7 @@ Includes the toCmcd() method to convert stats into a CMCD payload.</p>
 <h4 class="tsd-returns-title">Returns <a href="../types/utils.CML.Cmcd.html" class="tsd-signature-type tsd-kind-type-alias">Cmcd</a></h4><p>A <a href="../types/utils.CML.Cmcd.html" class="tsd-kind-type-alias">CML.Cmcd</a> object representing the CMCD payload.</p>
 <aside class="tsd-sources">
 <ul>
-<li>Defined in node_modules/@ceeblue/web-utils/dist/web-utils.d.ts:1316</li></ul></aside></div></li></ul></section></section></details></div>
+<li>Defined in node_modules/@ceeblue/web-utils/dist/web-utils.d.ts:1384</li></ul></aside></div></li></ul></section></section></details></div>
 <div class="col-sidebar">
 <div class="page-menu">
 <div class="tsd-navigation settings">
@@ -253,9 +273,9 @@ Includes the toCmcd() method to convert stats into a CMCD payload.</p>
 <details open class="tsd-accordion tsd-page-navigation-section"><summary class="tsd-accordion-summary" data-key="section-Constructors"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><use href="../assets/icons.svg#icon-chevronDown"></use></svg>Constructors</summary>
 <div><a href="#constructor" class="tsd-is-external"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Constructor"><use href="../assets/icons.svg#icon-512"></use></svg><span>constructor</span></a></div></details>
 <details open class="tsd-accordion tsd-page-navigation-section"><summary class="tsd-accordion-summary" data-key="section-Properties"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><use href="../assets/icons.svg#icon-chevronDown"></use></svg>Properties</summary>
-<div><a href="#audiobyterate" class="tsd-is-external"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>audio<wbr/>Byte<wbr/>Rate</span></a><a href="#audiopersecond" class="tsd-is-external"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>audio<wbr/>Per<wbr/>Second</span></a><a href="#audiotrackbandwidth" class="tsd-is-external"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>audio<wbr/>Track<wbr/>Bandwidth</span></a><a href="#audiotrackid" class="tsd-is-external"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>audio<wbr/>Track<wbr/>Id</span></a><a href="#bufferamount" class="tsd-is-external"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>buffer<wbr/>Amount</span></a><a href="#buffering" class="tsd-is-external"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>buffering</span></a><a href="#currenttime" class="tsd-is-external"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>current<wbr/>Time</span></a><a href="#databyterate" class="tsd-is-external"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>data<wbr/>Byte<wbr/>Rate</span></a><a href="#jitter" class="tsd-is-external"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>jitter</span></a><a href="#latency" class="tsd-is-external"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>latency</span></a><a href="#log" class="tsd-is-inherited tsd-is-external"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>log</span></a><a href="#lostpacketcount" class="tsd-is-external"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>lost<wbr/>Packet<wbr/>Count</span></a><a href="#nackcount" class="tsd-is-external"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>nack<wbr/>Count</span></a><a href="#playbackrate" class="tsd-is-external"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>playback<wbr/>Rate</span></a><a href="#playbackspeed" class="tsd-is-external"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>playback<wbr/>Speed</span></a><a href="#protocol" class="tsd-is-external"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>protocol</span></a><a href="#rtt" class="tsd-is-external"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>rtt</span></a><a href="#skippedaudio" class="tsd-is-external"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>skipped<wbr/>Audio</span></a><a href="#skippedvideo" class="tsd-is-external"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>skipped<wbr/>Video</span></a><a href="#stallcount" class="tsd-is-external"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>stall<wbr/>Count</span></a><a href="#videobyterate" class="tsd-is-external"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>video<wbr/>Byte<wbr/>Rate</span></a><a href="#videopersecond" class="tsd-is-external"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>video<wbr/>Per<wbr/>Second</span></a><a href="#videotrackbandwidth" class="tsd-is-external"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>video<wbr/>Track<wbr/>Bandwidth</span></a><a href="#videotrackid" class="tsd-is-external"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>video<wbr/>Track<wbr/>Id</span></a></div></details>
+<div><a href="#audiobyterate" class="tsd-is-external"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>audio<wbr/>Byte<wbr/>Rate</span></a><a href="#audiopersecond" class="tsd-is-external"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>audio<wbr/>Per<wbr/>Second</span></a><a href="#audiotrackbandwidth" class="tsd-is-external"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>audio<wbr/>Track<wbr/>Bandwidth</span></a><a href="#audiotrackid" class="tsd-is-external"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>audio<wbr/>Track<wbr/>Id</span></a><a href="#bufferamount" class="tsd-is-external"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>buffer<wbr/>Amount</span></a><a href="#buffering" class="tsd-is-external"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>buffering</span></a><a href="#currenttime" class="tsd-is-external"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>current<wbr/>Time</span></a><a href="#databyterate" class="tsd-is-external"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>data<wbr/>Byte<wbr/>Rate</span></a><a href="#jitter" class="tsd-is-external"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>jitter</span></a><a href="#latency" class="tsd-is-external"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>latency</span></a><a href="#log" class="tsd-is-inherited tsd-is-external"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>log</span></a><a href="#lostpacketcount" class="tsd-is-external"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>lost<wbr/>Packet<wbr/>Count</span></a><a href="#nackcount" class="tsd-is-external"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>nack<wbr/>Count</span></a><a href="#playbackrate" class="tsd-is-external"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>playback<wbr/>Rate</span></a><a href="#playbackspeed" class="tsd-is-external"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>playback<wbr/>Speed</span></a><a href="#protocol" class="tsd-is-external"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>protocol</span></a><a href="#recvbyterate" class="tsd-is-external"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>recv<wbr/>Byte<wbr/>Rate</span></a><a href="#rtt" class="tsd-is-external"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>rtt</span></a><a href="#skippedaudio" class="tsd-is-external"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>skipped<wbr/>Audio</span></a><a href="#skippedvideo" class="tsd-is-external"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>skipped<wbr/>Video</span></a><a href="#stallcount" class="tsd-is-external"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>stall<wbr/>Count</span></a><a href="#videobyterate" class="tsd-is-external"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>video<wbr/>Byte<wbr/>Rate</span></a><a href="#videopersecond" class="tsd-is-external"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>video<wbr/>Per<wbr/>Second</span></a><a href="#videotrackbandwidth" class="tsd-is-external"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>video<wbr/>Track<wbr/>Bandwidth</span></a><a href="#videotrackid" class="tsd-is-external"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>video<wbr/>Track<wbr/>Id</span></a></div></details>
 <details open class="tsd-accordion tsd-page-navigation-section"><summary class="tsd-accordion-summary" data-key="section-Methods"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><use href="../assets/icons.svg#icon-chevronDown"></use></svg>Methods</summary>
-<div><a href="#tocmcd" class="tsd-is-external"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>to<wbr/>Cmcd</span></a></div></details></div></details></div>
+<div><a href="#getrecvbyterate" class="tsd-is-external"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>get<wbr/>Recv<wbr/>Byte<wbr/>Rate</span></a><a href="#tocmcd" class="tsd-is-external"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>to<wbr/>Cmcd</span></a></div></details></div></details></div>
 <div class="site-menu">
 <nav class="tsd-navigation"><a href="../modules.html">@ceeblue/wrts-client</a>
 <ul class="tsd-small-nested-navigation" id="tsd-nav-container">

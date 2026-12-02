@@ -26,18 +26,18 @@ if need to purge it or remove some queued message. Use it all together can help 
 </div>
 <div class="tsd-comment tsd-typography">
 <div class="tsd-tag-example">
-<h4 class="tsd-anchor-link" id="example">Example<a href="#example" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h4><pre><code class="ts"><span class="hl-3">const</span><span class="hl-1"> </span><span class="hl-6">ws</span><span class="hl-1"> = </span><span class="hl-3">new</span><span class="hl-1"> </span><span class="hl-7">WebSocketReliable</span><span class="hl-1">(</span><span class="hl-0">url</span><span class="hl-1">);</span><br/><span class="hl-0">ws</span><span class="hl-1">.</span><span class="hl-7">onClose</span><span class="hl-1"> = (</span><span class="hl-0">error</span><span class="hl-1">?:</span><span class="hl-8">string</span><span class="hl-1">) </span><span class="hl-3">=&gt;</span><span class="hl-1"> {</span><br/><span class="hl-1">   </span><span class="hl-2">if</span><span class="hl-1">(</span><span class="hl-0">error</span><span class="hl-1">) {</span><br/><span class="hl-1">      </span><span class="hl-0">console</span><span class="hl-1">.</span><span class="hl-7">error</span><span class="hl-1">(</span><span class="hl-0">error</span><span class="hl-1">);</span><br/><span class="hl-1">   }</span><br/><span class="hl-1">   </span><span class="hl-10">// reconnection attempt every seconds</span><br/><span class="hl-1">   </span><span class="hl-7">setTimeout</span><span class="hl-1">(() </span><span class="hl-3">=&gt;</span><span class="hl-1"> </span><span class="hl-0">ws</span><span class="hl-1">.</span><span class="hl-7">open</span><span class="hl-1">(</span><span class="hl-0">url</span><span class="hl-1">), </span><span class="hl-11">1000</span><span class="hl-1">);</span><br/><span class="hl-1">}</span><br/><span class="hl-0">ws</span><span class="hl-1">.</span><span class="hl-7">onMessage</span><span class="hl-1"> = (</span><span class="hl-0">message</span><span class="hl-1">:</span><span class="hl-8">string</span><span class="hl-1">) </span><span class="hl-3">=&gt;</span><span class="hl-1"> {</span><br/><span class="hl-1">   </span><span class="hl-0">console</span><span class="hl-1">.</span><span class="hl-7">log</span><span class="hl-1">(</span><span class="hl-0">message</span><span class="hl-1">);</span><br/><span class="hl-1">}</span><br/><span class="hl-0">ws</span><span class="hl-1">.</span><span class="hl-7">send</span><span class="hl-1">(</span><span class="hl-4">&#39;hello&#39;</span><span class="hl-1">); </span><span class="hl-10">// send immediatly a hello message is possible (no need to wait onOpen)</span>
+<h4 class="tsd-anchor-link" id="example">Example<a href="#example" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h4><pre><code class="ts"><span class="hl-3">const</span><span class="hl-1"> </span><span class="hl-6">ws</span><span class="hl-1"> = </span><span class="hl-3">new</span><span class="hl-1"> </span><span class="hl-7">WebSocketReliable</span><span class="hl-1">(</span><span class="hl-0">url</span><span class="hl-1">);</span><br/><span class="hl-0">ws</span><span class="hl-1">.</span><span class="hl-7">onClose</span><span class="hl-1"> = (</span><span class="hl-0">error</span><span class="hl-1">?:</span><span class="hl-8">WebSocketReliableError</span><span class="hl-1">) </span><span class="hl-3">=&gt;</span><span class="hl-1"> {</span><br/><span class="hl-1">   </span><span class="hl-2">if</span><span class="hl-1">(</span><span class="hl-0">error</span><span class="hl-1">) {</span><br/><span class="hl-1">      </span><span class="hl-0">console</span><span class="hl-1">.</span><span class="hl-7">error</span><span class="hl-1">(</span><span class="hl-0">error</span><span class="hl-1">);</span><br/><span class="hl-1">      </span><span class="hl-10">// reconnection attempt every seconds, only on error:</span><br/><span class="hl-1">      </span><span class="hl-10">// without error the close is intentional (call to close)</span><br/><span class="hl-1">      </span><span class="hl-7">setTimeout</span><span class="hl-1">(() </span><span class="hl-3">=&gt;</span><span class="hl-1"> </span><span class="hl-0">ws</span><span class="hl-1">.</span><span class="hl-7">open</span><span class="hl-1">(</span><span class="hl-0">url</span><span class="hl-1">), </span><span class="hl-11">1000</span><span class="hl-1">);</span><br/><span class="hl-1">   }</span><br/><span class="hl-1">}</span><br/><span class="hl-0">ws</span><span class="hl-1">.</span><span class="hl-7">onMessage</span><span class="hl-1"> = (</span><span class="hl-0">message</span><span class="hl-1">:</span><span class="hl-8">string</span><span class="hl-1">) </span><span class="hl-3">=&gt;</span><span class="hl-1"> {</span><br/><span class="hl-1">   </span><span class="hl-0">console</span><span class="hl-1">.</span><span class="hl-7">log</span><span class="hl-1">(</span><span class="hl-0">message</span><span class="hl-1">);</span><br/><span class="hl-1">}</span><br/><span class="hl-0">ws</span><span class="hl-1">.</span><span class="hl-7">send</span><span class="hl-1">(</span><span class="hl-4">&#39;hello&#39;</span><span class="hl-1">); </span><span class="hl-10">// send immediatly a hello message is possible (no need to wait onOpen)</span>
 </code><button type="button">Copy</button></pre>
 
 </div></div></section>
-<section class="tsd-panel tsd-hierarchy" data-refl="3208">
+<section class="tsd-panel tsd-hierarchy" data-refl="3231">
 <h4>Hierarchy (<a href="../hierarchy.html#utils.WebSocketReliable">View Summary</a>)</h4>
 <ul class="tsd-hierarchy">
 <li class="tsd-hierarchy-item"><a href="utils.EventEmitter.html" class="tsd-signature-type tsd-kind-class">EventEmitter</a>
 <ul class="tsd-hierarchy">
 <li class="tsd-hierarchy-item"><span class="tsd-hierarchy-target">WebSocketReliable</span></li></ul></li></ul></section><aside class="tsd-sources">
 <ul>
-<li>Defined in node_modules/@ceeblue/web-utils/dist/web-utils.d.ts:1134</li></ul></aside>
+<li>Defined in node_modules/@ceeblue/web-utils/dist/web-utils.d.ts:1192</li></ul></aside>
 <section class="tsd-panel-group tsd-index-group">
 <section class="tsd-panel tsd-index-panel">
 <details class="tsd-index-content tsd-accordion" open><summary class="tsd-accordion-summary tsd-index-summary"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><use href="../assets/icons.svg#icon-chevronDown"></use></svg>
@@ -102,7 +102,7 @@ if need to purge it or remove some queued message. Use it all together can help 
 <h4 class="tsd-returns-title">Returns <a href="" class="tsd-signature-type tsd-kind-class">WebSocketReliable</a></h4><aside class="tsd-sources">
 <p>Overrides <a href="utils.EventEmitter.html">EventEmitter</a>.<a href="utils.EventEmitter.html#constructor">constructor</a></p>
 <ul>
-<li>Defined in node_modules/@ceeblue/web-utils/dist/web-utils.d.ts:1204</li></ul></aside></div></li></ul></section></section></details>
+<li>Defined in node_modules/@ceeblue/web-utils/dist/web-utils.d.ts:1262</li></ul></aside></div></li></ul></section></section></details>
 <details class="tsd-panel-group tsd-member-group tsd-accordion" open><summary class="tsd-accordion-summary" data-key="section-Properties"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><use href="../assets/icons.svg#icon-chevronDown"></use></svg>
 <h2 class="tsd-anchor-link" id="properties-1">Properties<a href="#properties-1" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h2></summary>
 <section>
@@ -119,7 +119,7 @@ if need to purge it or remove some queued message. Use it all together can help 
 </div></div><aside class="tsd-sources">
 <p>Inherited from <a href="utils.EventEmitter.html">EventEmitter</a>.<a href="utils.EventEmitter.html#log">log</a></p>
 <ul>
-<li>Defined in node_modules/@ceeblue/web-utils/dist/web-utils.d.ts:179</li></ul></aside></section></section></details>
+<li>Defined in node_modules/@ceeblue/web-utils/dist/web-utils.d.ts:207</li></ul></aside></section></section></details>
 <details class="tsd-panel-group tsd-member-group tsd-accordion" open><summary class="tsd-accordion-summary" data-key="section-Accessors"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><use href="../assets/icons.svg#icon-chevronDown"></use></svg>
 <h2 class="tsd-anchor-link" id="accessors-1">Accessors<a href="#accessors-1" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h2></summary>
 <section>
@@ -133,7 +133,7 @@ if need to purge it or remove some queued message. Use it all together can help 
 </div>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">BinaryType</span></h4><aside class="tsd-sources">
 <ul>
-<li>Defined in node_modules/@ceeblue/web-utils/dist/web-utils.d.ts:1157</li></ul></aside></div></li></ul></section>
+<li>Defined in node_modules/@ceeblue/web-utils/dist/web-utils.d.ts:1215</li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member tsd-is-external">
 <h3 class="tsd-anchor-link" id="bufferedamount"><span>buffered<wbr/>Amount</span><a href="#bufferedamount" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures tsd-is-external">
@@ -144,7 +144,7 @@ if need to purge it or remove some queued message. Use it all together can help 
 </div>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">number</span></h4><aside class="tsd-sources">
 <ul>
-<li>Defined in node_modules/@ceeblue/web-utils/dist/web-utils.d.ts:1188</li></ul></aside></div></li></ul></section>
+<li>Defined in node_modules/@ceeblue/web-utils/dist/web-utils.d.ts:1246</li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member tsd-is-external">
 <h3 class="tsd-anchor-link" id="closed"><span>closed</span><a href="#closed" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures tsd-is-external">
@@ -156,7 +156,7 @@ or when WebSocketReliable is build without url (disconnected creation)</p>
 </div>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">boolean</span></h4><aside class="tsd-sources">
 <ul>
-<li>Defined in node_modules/@ceeblue/web-utils/dist/web-utils.d.ts:1184</li></ul></aside></div></li></ul></section>
+<li>Defined in node_modules/@ceeblue/web-utils/dist/web-utils.d.ts:1242</li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member tsd-is-external">
 <h3 class="tsd-anchor-link" id="extensions"><span>extensions</span><a href="#extensions" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures tsd-is-external">
@@ -167,7 +167,7 @@ or when WebSocketReliable is build without url (disconnected creation)</p>
 </div>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">string</span></h4><aside class="tsd-sources">
 <ul>
-<li>Defined in node_modules/@ceeblue/web-utils/dist/web-utils.d.ts:1167</li></ul></aside></div></li></ul></section>
+<li>Defined in node_modules/@ceeblue/web-utils/dist/web-utils.d.ts:1225</li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member tsd-is-external">
 <h3 class="tsd-anchor-link" id="opened"><span>opened</span><a href="#opened" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures tsd-is-external">
@@ -178,7 +178,7 @@ or when WebSocketReliable is build without url (disconnected creation)</p>
 </div>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">boolean</span></h4><aside class="tsd-sources">
 <ul>
-<li>Defined in node_modules/@ceeblue/web-utils/dist/web-utils.d.ts:1175</li></ul></aside></div></li></ul></section>
+<li>Defined in node_modules/@ceeblue/web-utils/dist/web-utils.d.ts:1233</li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member tsd-is-external">
 <h3 class="tsd-anchor-link" id="protocol"><span>protocol</span><a href="#protocol" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures tsd-is-external">
@@ -189,7 +189,7 @@ or when WebSocketReliable is build without url (disconnected creation)</p>
 </div>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">string</span></h4><aside class="tsd-sources">
 <ul>
-<li>Defined in node_modules/@ceeblue/web-utils/dist/web-utils.d.ts:1171</li></ul></aside></div></li></ul></section>
+<li>Defined in node_modules/@ceeblue/web-utils/dist/web-utils.d.ts:1229</li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member tsd-is-external">
 <h3 class="tsd-anchor-link" id="queueing"><span>queueing</span><a href="#queueing" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures tsd-is-external">
@@ -200,7 +200,7 @@ or when WebSocketReliable is build without url (disconnected creation)</p>
 </div>
 <h4 class="tsd-returns-title">Returns (<span class="tsd-signature-type">string</span> <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">ArrayBuffer</span> <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">ArrayBufferView</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">ArrayBufferLike</span><span class="tsd-signature-symbol">&gt;</span>)<span class="tsd-signature-symbol">[]</span></h4><aside class="tsd-sources">
 <ul>
-<li>Defined in node_modules/@ceeblue/web-utils/dist/web-utils.d.ts:1192</li></ul></aside></div></li></ul></section>
+<li>Defined in node_modules/@ceeblue/web-utils/dist/web-utils.d.ts:1250</li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member tsd-is-external">
 <h3 class="tsd-anchor-link" id="readystate"><span>ready<wbr/>State</span><a href="#readystate" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures tsd-is-external">
@@ -211,7 +211,7 @@ or when WebSocketReliable is build without url (disconnected creation)</p>
 </div>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">number</span></h4><aside class="tsd-sources">
 <ul>
-<li>Defined in node_modules/@ceeblue/web-utils/dist/web-utils.d.ts:1179</li></ul></aside></div></li></ul></section>
+<li>Defined in node_modules/@ceeblue/web-utils/dist/web-utils.d.ts:1237</li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member tsd-is-external">
 <h3 class="tsd-anchor-link" id="recvbyterate"><span>recv<wbr/>Byte<wbr/>Rate</span><a href="#recvbyterate" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures tsd-is-external">
@@ -220,7 +220,7 @@ or when WebSocketReliable is build without url (disconnected creation)</p>
 <div class="tsd-description">
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">number</span></h4><aside class="tsd-sources">
 <ul>
-<li>Defined in node_modules/@ceeblue/web-utils/dist/web-utils.d.ts:1158</li></ul></aside></div></li></ul></section>
+<li>Defined in node_modules/@ceeblue/web-utils/dist/web-utils.d.ts:1216</li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member tsd-is-external">
 <h3 class="tsd-anchor-link" id="sendbyterate"><span>send<wbr/>Byte<wbr/>Rate</span><a href="#sendbyterate" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures tsd-is-external">
@@ -229,7 +229,7 @@ or when WebSocketReliable is build without url (disconnected creation)</p>
 <div class="tsd-description">
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">number</span></h4><aside class="tsd-sources">
 <ul>
-<li>Defined in node_modules/@ceeblue/web-utils/dist/web-utils.d.ts:1159</li></ul></aside></div></li></ul></section>
+<li>Defined in node_modules/@ceeblue/web-utils/dist/web-utils.d.ts:1217</li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member tsd-is-external">
 <h3 class="tsd-anchor-link" id="url"><span>url</span><a href="#url" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures tsd-is-external">
@@ -240,7 +240,7 @@ or when WebSocketReliable is build without url (disconnected creation)</p>
 </div>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">string</span></h4><aside class="tsd-sources">
 <ul>
-<li>Defined in node_modules/@ceeblue/web-utils/dist/web-utils.d.ts:1163</li></ul></aside></div></li></ul></section></section></details>
+<li>Defined in node_modules/@ceeblue/web-utils/dist/web-utils.d.ts:1221</li></ul></aside></div></li></ul></section></section></details>
 <details class="tsd-panel-group tsd-member-group tsd-accordion" open><summary class="tsd-accordion-summary" data-key="section-Methods"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><use href="../assets/icons.svg#icon-chevronDown"></use></svg>
 <h2 class="tsd-anchor-link" id="methods-1">Methods<a href="#methods-1" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h2></summary>
 <section>
@@ -260,18 +260,19 @@ or when WebSocketReliable is build without url (disconnected creation)</p>
 </div></li></ul></div>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">void</span></h4><aside class="tsd-sources">
 <ul>
-<li>Defined in node_modules/@ceeblue/web-utils/dist/web-utils.d.ts:1226</li></ul></aside></div></li></ul></section>
+<li>Defined in node_modules/@ceeblue/web-utils/dist/web-utils.d.ts:1287</li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member tsd-is-external">
 <h3 class="tsd-anchor-link" id="flush"><span>flush</span><a href="#flush" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures tsd-is-external">
 <li class="tsd-is-external">
 <div class="tsd-signature tsd-anchor-link" id="flush-1"><span class="tsd-kind-call-signature">flush</span><span class="tsd-signature-symbol">()</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">void</span><a href="#flush-1" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></div>
 <div class="tsd-description">
-<div class="tsd-comment tsd-typography"><p>Send queueing messages</p>
+<div class="tsd-comment tsd-typography"><p>Send queueing messages, does nothing while the connection is not established:
+messages stay queued and are sent on connection</p>
 </div>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">void</span></h4><aside class="tsd-sources">
 <ul>
-<li>Defined in node_modules/@ceeblue/web-utils/dist/web-utils.d.ts:1221</li></ul></aside></div></li></ul></section>
+<li>Defined in node_modules/@ceeblue/web-utils/dist/web-utils.d.ts:1282</li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member tsd-is-inherited tsd-is-external">
 <h3 class="tsd-anchor-link" id="off"><span>off</span><a href="#off" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures tsd-is-inherited tsd-is-external">
@@ -292,7 +293,7 @@ or when WebSocketReliable is build without url (disconnected creation)</p>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">boolean</span></h4><aside class="tsd-sources">
 <p>Inherited from <a href="utils.EventEmitter.html">EventEmitter</a>.<a href="utils.EventEmitter.html#off">off</a></p>
 <ul>
-<li>Defined in node_modules/@ceeblue/web-utils/dist/web-utils.d.ts:542</li></ul></aside></div></li></ul></section>
+<li>Defined in node_modules/@ceeblue/web-utils/dist/web-utils.d.ts:572</li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member tsd-is-inherited tsd-is-external">
 <h3 class="tsd-anchor-link" id="on"><span>on</span><a href="#on" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures tsd-is-inherited tsd-is-external">
@@ -319,7 +320,7 @@ or when WebSocketReliable is build without url (disconnected creation)</p>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">void</span></h4><aside class="tsd-sources">
 <p>Inherited from <a href="utils.EventEmitter.html">EventEmitter</a>.<a href="utils.EventEmitter.html#on">on</a></p>
 <ul>
-<li>Defined in node_modules/@ceeblue/web-utils/dist/web-utils.d.ts:525</li></ul></aside></div></li></ul></section>
+<li>Defined in node_modules/@ceeblue/web-utils/dist/web-utils.d.ts:555</li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member tsd-is-inherited tsd-is-external">
 <h3 class="tsd-anchor-link" id="once"><span>once</span><a href="#once" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures tsd-is-inherited tsd-is-external">
@@ -346,14 +347,16 @@ or when WebSocketReliable is build without url (disconnected creation)</p>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">void</span></h4><aside class="tsd-sources">
 <p>Inherited from <a href="utils.EventEmitter.html">EventEmitter</a>.<a href="utils.EventEmitter.html#once">once</a></p>
 <ul>
-<li>Defined in node_modules/@ceeblue/web-utils/dist/web-utils.d.ts:534</li></ul></aside></div></li></ul></section>
+<li>Defined in node_modules/@ceeblue/web-utils/dist/web-utils.d.ts:564</li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member tsd-is-external">
 <h3 class="tsd-anchor-link" id="open"><span>open</span><a href="#open" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures tsd-is-external">
 <li class="tsd-is-external">
-<div class="tsd-signature tsd-anchor-link" id="open-1"><span class="tsd-kind-call-signature">open</span><span class="tsd-signature-symbol">(</span><span class="tsd-kind-parameter">url</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">string</span> <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">URL</span><span class="tsd-signature-symbol">,</span> <span class="tsd-kind-parameter">protocols</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">string</span> <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">[]</span><span class="tsd-signature-symbol">)</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">this</span><a href="#open-1" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></div>
+<div class="tsd-signature tsd-anchor-link" id="open-1"><span class="tsd-kind-call-signature">open</span><span class="tsd-signature-symbol">(</span><span class="tsd-kind-parameter">url</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">string</span> <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">URL</span><span class="tsd-signature-symbol">,</span> <span class="tsd-kind-parameter">protocols</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">string</span> <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">[]</span><span class="tsd-signature-symbol">)</span><span class="tsd-signature-symbol">:</span> <a href="" class="tsd-signature-type tsd-kind-class">WebSocketReliable</a><a href="#open-1" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></div>
 <div class="tsd-description">
-<div class="tsd-comment tsd-typography"><p>Open a WebSocket connection</p>
+<div class="tsd-comment tsd-typography"><p>Open a WebSocket connection.
+The socket has to be closed: a call on a socket already connected or connecting is refused with an error log,
+call <a href="#close" class="tsd-kind-method">close</a> before to open another connection.</p>
 </div>
 <div class="tsd-parameters">
 <h4 class="tsd-parameters-title">Parameters</h4>
@@ -362,15 +365,15 @@ or when WebSocketReliable is build without url (disconnected creation)</p>
 <div class="tsd-comment tsd-typography"><p>url of the websocket endpoint</p>
 </div></li>
 <li><span><code class="tsd-tag">Optional</code><span class="tsd-kind-parameter">protocols</span>: <span class="tsd-signature-type">string</span> <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">[]</span></span></li></ul></div>
-<h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">this</span></h4><p>this</p>
+<h4 class="tsd-returns-title">Returns <a href="" class="tsd-signature-type tsd-kind-class">WebSocketReliable</a></h4><p>this</p>
 <aside class="tsd-sources">
 <ul>
-<li>Defined in node_modules/@ceeblue/web-utils/dist/web-utils.d.ts:1210</li></ul></aside></div></li></ul></section>
+<li>Defined in node_modules/@ceeblue/web-utils/dist/web-utils.d.ts:1270</li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member tsd-is-external">
 <h3 class="tsd-anchor-link" id="send"><span>send</span><a href="#send" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures tsd-is-external">
 <li class="tsd-is-external">
-<div class="tsd-signature tsd-anchor-link" id="send-1"><span class="tsd-kind-call-signature">send</span><span class="tsd-signature-symbol">(</span><br/>    <span class="tsd-kind-parameter">message</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">string</span> <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">ArrayBuffer</span> <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">ArrayBufferView</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">ArrayBufferLike</span><span class="tsd-signature-symbol">&gt;</span><span class="tsd-signature-symbol">,</span><br/>    <span class="tsd-kind-parameter">queueing</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">boolean</span><span class="tsd-signature-symbol">,</span><br/><span class="tsd-signature-symbol">)</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">this</span><a href="#send-1" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></div>
+<div class="tsd-signature tsd-anchor-link" id="send-1"><span class="tsd-kind-call-signature">send</span><span class="tsd-signature-symbol">(</span><br/>    <span class="tsd-kind-parameter">message</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">string</span> <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">ArrayBuffer</span> <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">ArrayBufferView</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">ArrayBufferLike</span><span class="tsd-signature-symbol">&gt;</span><span class="tsd-signature-symbol">,</span><br/>    <span class="tsd-kind-parameter">queueing</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">boolean</span><span class="tsd-signature-symbol">,</span><br/><span class="tsd-signature-symbol">)</span><span class="tsd-signature-symbol">:</span> <a href="" class="tsd-signature-type tsd-kind-class">WebSocketReliable</a><a href="#send-1" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></div>
 <div class="tsd-description">
 <div class="tsd-comment tsd-typography"><p>Send a message</p>
 </div>
@@ -381,10 +384,10 @@ or when WebSocketReliable is build without url (disconnected creation)</p>
 <li><span><code class="tsd-tag">Optional</code><span class="tsd-kind-parameter">queueing</span>: <span class="tsd-signature-type">boolean</span></span>
 <div class="tsd-comment tsd-typography"><p>When set it reports the sending to a more later call to flush</p>
 </div></li></ul></div>
-<h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">this</span></h4><p>this</p>
+<h4 class="tsd-returns-title">Returns <a href="" class="tsd-signature-type tsd-kind-class">WebSocketReliable</a></h4><p>this</p>
 <aside class="tsd-sources">
 <ul>
-<li>Defined in node_modules/@ceeblue/web-utils/dist/web-utils.d.ts:1217</li></ul></aside></div></li></ul></section></section></details>
+<li>Defined in node_modules/@ceeblue/web-utils/dist/web-utils.d.ts:1277</li></ul></aside></div></li></ul></section></section></details>
 <details class="tsd-panel-group tsd-member-group tsd-accordion" open><summary class="tsd-accordion-summary" data-key="section-Events"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><use href="../assets/icons.svg#icon-chevronDown"></use></svg>
 <h2 class="tsd-anchor-link" id="events-1">Events<a href="#events-1" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h2></summary>
 <section>
@@ -404,7 +407,7 @@ or when WebSocketReliable is build without url (disconnected creation)</p>
 </div></li></ul></div>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">void</span></h4><aside class="tsd-sources">
 <ul>
-<li>Defined in node_modules/@ceeblue/web-utils/dist/web-utils.d.ts:1153</li></ul></aside></div></li></ul></section>
+<li>Defined in node_modules/@ceeblue/web-utils/dist/web-utils.d.ts:1211</li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member tsd-is-external">
 <h3 class="tsd-anchor-link" id="onmessage"><span>on<wbr/>Message</span><a href="#onmessage" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures tsd-is-external">
@@ -423,7 +426,7 @@ it means that you know that all your messages are distributed in a string format
 </div></li></ul></div>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">void</span></h4><aside class="tsd-sources">
 <ul>
-<li>Defined in node_modules/@ceeblue/web-utils/dist/web-utils.d.ts:1147</li></ul></aside></div></li></ul></section>
+<li>Defined in node_modules/@ceeblue/web-utils/dist/web-utils.d.ts:1205</li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member tsd-is-external">
 <h3 class="tsd-anchor-link" id="onopen"><span>on<wbr/>Open</span><a href="#onopen" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures tsd-is-external">
@@ -434,7 +437,7 @@ it means that you know that all your messages are distributed in a string format
 </div>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">void</span></h4><aside class="tsd-sources">
 <ul>
-<li>Defined in node_modules/@ceeblue/web-utils/dist/web-utils.d.ts:1139</li></ul></aside></div></li></ul></section></section></details></div>
+<li>Defined in node_modules/@ceeblue/web-utils/dist/web-utils.d.ts:1197</li></ul></aside></div></li></ul></section></section></details></div>
 <div class="col-sidebar">
 <div class="page-menu">
 <div class="tsd-navigation settings">

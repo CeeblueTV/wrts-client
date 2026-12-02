@@ -91,6 +91,7 @@ Set <code>&quot;moduleResolution&quot;: &quot;Node&quot;</code> in <strong>tscon
 </code><button type="button">Copy</button></pre>
 
 <p>At runtime the player tries the key systems in the order of the <code>contentProtection</code> keys and uses the first one the current browser supports.</p>
+<p>A certificate is optional for Widevine (a service certificate). Once configured, though, it is required: if it fails to load or the CDM refuses it, that key system is not used, and its error reaches the app through <code>onStop</code> when no other key system works.</p>
 <div class="tsd-alert tsd-alert-tip"><div class="tsd-alert-title"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><use href="assets/icons.svg#icon-alertTip"></use></svg><span>Tip</span></div><p>
 The <a href="media/MediaKeysEngine.ts">MediaKeysEngine</a> can also be used standalone (outside of <code>Player</code>), for example to drive EME from another player.</p>
 </div>
