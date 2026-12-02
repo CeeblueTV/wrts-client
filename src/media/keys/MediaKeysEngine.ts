@@ -276,8 +276,8 @@ export class MediaKeysEngine extends MediaKeysConfig {
         }
 
         // Try each key system with its array of configurations.
-        // A certificate that fails moves on to the next one, its error is reported only if none works
-        let certificateError: Error | undefined;
+        // A key system that fails to set up moves on to the next one, its error is reported only if none works
+        let setupError: Error | undefined;
         for (const [keySystem, configs] of keySystemConfigMap.entries()) {
             let keySystemAccess: MediaKeySystemAccess;
             try {
@@ -311,7 +311,7 @@ export class MediaKeysEngine extends MediaKeysConfig {
                     } catch (err) {
                         const reason = errorReason(err);
                         // the URL stays in the log, it can carry a token the app should not get in its errors
-                        certificateError ??= new Error(`${keySystem} certificate not loaded (${reason})`);
+                        setupError ??= new Error(`${keySystem} certificate not loaded (${reason})`);
                         this.log(`${keySystem} certificate not loaded from ${certificateConfig.url} (${reason})`).warn();
                         continue;
                     }
@@ -323,7 +323,15 @@ export class MediaKeysEngine extends MediaKeysConfig {
                 }
             }
 
-            const mediaKeys = await keySystemAccess.createMediaKeys();
+            let mediaKeys: MediaKeys;
+            try {
+                mediaKeys = await keySystemAccess.createMediaKeys();
+            } catch (err) {
+                const reason = errorReason(err);
+                setupError ??= new Error(`${keySystem} MediaKeys not created (${reason})`);
+                this.log(`${keySystem} MediaKeys not created (${reason})`).warn();
+                continue;
+            }
             if (certificate) {
                 // only false means "no certificate support", any rejection (NotSupportedError too) is a refusal
                 let supported: boolean;
@@ -331,7 +339,7 @@ export class MediaKeysEngine extends MediaKeysConfig {
                     supported = await mediaKeys.setServerCertificate(certificate as Uint8Array<ArrayBuffer>);
                 } catch (err) {
                     const reason = errorReason(err);
-                    certificateError ??= new Error(`${keySystem} certificate refused (${reason})`);
+                    setupError ??= new Error(`${keySystem} certificate refused (${reason})`);
                     this.log(`${keySystem} certificate refused (${reason})`).warn();
                     continue;
                 }
@@ -344,7 +352,7 @@ export class MediaKeysEngine extends MediaKeysConfig {
             this._keySystemConfig = keySystemConfig;
             return mediaKeys;
         }
-        throw certificateError ?? new Error('No supported key system found');
+        throw setupError ?? new Error('No supported key system found');
     }
 
     private _setupMediaKeys(): Promise<unknown> {
