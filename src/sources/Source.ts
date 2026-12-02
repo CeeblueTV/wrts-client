@@ -491,6 +491,8 @@ export abstract class Source extends EventEmitter implements ICMCD {
         // (params.query = new URLSearchParams(params.query)).set('audio', 'none');
         // (params.query = new URLSearchParams(params.query)).set('video', 'none');
         // (params.query = new URLSearchParams(params.query)).set('data', 'none');
+        // a copy: mediaExt and streamName are resolved into it, the caller's params must stay reusable for a next start
+        params = { ...params };
         // Resolve mediaExt like buildURL does (params.mediaExt, or the endPoint ?ext= or path extension),
         // before buildURL to replace cmaf, which only the client knows: it means mp4 passed through to MSE
         Connect.defineMediaExt(type, params);
