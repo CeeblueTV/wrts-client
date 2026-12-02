@@ -491,15 +491,19 @@ export abstract class Source extends EventEmitter implements ICMCD {
         // (params.query = new URLSearchParams(params.query)).set('audio', 'none');
         // (params.query = new URLSearchParams(params.query)).set('video', 'none');
         // (params.query = new URLSearchParams(params.query)).set('data', 'none');
-        // Resolve mediaExt like buildURL does (params.mediaExt, or the endPoint ?ext= or path extension),
-        // before buildURL to replace cmaf, which only the client knows: it means mp4 passed through to MSE
-        Connect.defineMediaExt(type, params);
+        // a copy: mediaExt and streamName are resolved into it, the caller's params must stay reusable for a next start
+        params = { ...params };
+        this._url = Connect.buildURL(type, params, protocol);
+        // cmaf is client-side only, it means mp4 passed through to MSE: ask the server for mp4
         this._passthroughCMAF = params.mediaExt === 'cmaf';
         if (this._passthroughCMAF) {
-            // Rename it to mp4, cmaf is usefull only to debug reason for bypassing a CMAF source
             params.mediaExt = 'mp4';
+            if (this._url.searchParams.has('ext')) {
+                this._url.searchParams.set('ext', 'mp4'); // the server resolves {ext} from it
+            } else {
+                this._url.pathname = this._url.pathname.replace(/\.cmaf$/i, '.mp4');
+            }
         }
-        this._url = Connect.buildURL(type, params, protocol);
         this._mediaExt = params.mediaExt || ''; // aftet buildURL call to get mediaExt possible correction
         this._streamName = params.streamName || '';
         this._running = false;
@@ -995,6 +999,9 @@ export abstract class Source extends EventEmitter implements ICMCD {
             return;
         }
         this.log(`Plays ${this._url}`).info();
+        if (this._passthroughCMAF) {
+            this.log('CMAF passthrough: mp4 requested and passed through to MSE untouched').info();
+        }
         try {
             this._running = true;
             // Keep 'await' to wait an error
