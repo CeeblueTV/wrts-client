@@ -341,6 +341,13 @@ export abstract class Source extends EventEmitter implements ICMCD {
     }
 
     /**
+     * True when the source is CMAF passed through to MSE, see {@link Player.passthroughCMAF}
+     */
+    get passthroughCMAF(): boolean {
+        return this._passthroughCMAF;
+    }
+
+    /**
      * @override
      * {@inheritDoc ICMCD.cmcd}
      */
@@ -429,7 +436,7 @@ export abstract class Source extends EventEmitter implements ICMCD {
      * by default tracks are combinable to optimize the number of requests
      */
     set tracksCombinable(value: boolean) {
-        if (value && this._playing.passthroughCMAF) {
+        if (value && this._passthroughCMAF) {
             this.log("Tracks can't be combined when passthrough CMAF is enabled").warn();
             value = false;
         }
@@ -459,6 +466,7 @@ export abstract class Source extends EventEmitter implements ICMCD {
     private _dataTime: number;
     private _playing: IPlaying;
     private _mediaExt: string;
+    private _passthroughCMAF: boolean;
     private _audioByteRate: ByteRate;
     private _videoByteRate: ByteRate;
     private _recvByteRate: ByteRate;
@@ -483,7 +491,19 @@ export abstract class Source extends EventEmitter implements ICMCD {
         // (params.query = new URLSearchParams(params.query)).set('audio', 'none');
         // (params.query = new URLSearchParams(params.query)).set('video', 'none');
         // (params.query = new URLSearchParams(params.query)).set('data', 'none');
+        // a copy: mediaExt and streamName are resolved into it, the caller's params must stay reusable for a next start
+        params = { ...params };
         this._url = Connect.buildURL(type, params, protocol);
+        // cmaf is client-side only, it means mp4 passed through to MSE: ask the server for mp4
+        this._passthroughCMAF = params.mediaExt === 'cmaf';
+        if (this._passthroughCMAF) {
+            params.mediaExt = 'mp4';
+            if (this._url.searchParams.has('ext')) {
+                this._url.searchParams.set('ext', 'mp4'); // the server resolves {ext} from it
+            } else {
+                this._url.pathname = this._url.pathname.replace(/\.cmaf$/i, '.mp4');
+            }
+        }
         this._mediaExt = params.mediaExt || ''; // aftet buildURL call to get mediaExt possible correction
         this._streamName = params.streamName || '';
         this._running = false;
@@ -509,7 +529,7 @@ export abstract class Source extends EventEmitter implements ICMCD {
         this._requestedTracks = {};
         this._playing = playing;
         this._fixLiveTime = 0;
-        this._tracksCombinable = playing.passthroughCMAF ? false : true;
+        this._tracksCombinable = !this._passthroughCMAF;
         Promise.resolve().then(() => this._run());
     }
 
@@ -877,7 +897,7 @@ export abstract class Source extends EventEmitter implements ICMCD {
                 reader = new RTSReader({ withSize: params.isStream });
                 break;
             case 'mp4':
-                reader = new CMAFReader(this._playing.passthroughCMAF);
+                reader = new CMAFReader(this._passthroughCMAF);
                 break;
             default:
                 throw Error('No demuxer found for ' + this._url.pathname);
@@ -979,6 +999,9 @@ export abstract class Source extends EventEmitter implements ICMCD {
             return;
         }
         this.log(`Plays ${this._url}`).info();
+        if (this._passthroughCMAF) {
+            this.log('CMAF passthrough: mp4 requested and passed through to MSE untouched').info();
+        }
         try {
             this._running = true;
             // Keep 'await' to wait an error
