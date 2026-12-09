@@ -608,6 +608,7 @@ select option { background: var(--bg); color: var(--txt); }
 .msg-row:last-child { border-bottom: none; }
 .msg-track { color: var(--accent-b); font-weight: 500; }
 .msg-time  { color: var(--txt-m); }
+.msg-latency { color: var(--accent-b); }
 
 /* ── Timeline ── */
 .tl-toolbar {
