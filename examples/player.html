@@ -260,12 +260,22 @@
                         <!-- Messages -->
                         <div v-show="activeBottomTab === 'messages'">
                             <div class="msg-box" ref="messagesPanel">
-                                <div class="msg-empty" v-if="messages.length === 0">No data or SEI messages received yet.</div>
+                                <div class="msg-empty" v-if="messages.length === 0">
+                                    {{ sei ? 'No data or SEI messages received yet.' : 'No data messages received yet.' }}
+                                </div>
                                 <div v-for="(message, idx) in messages" :key="idx" class="msg-row">
                                     <span class="msg-track">[{{ message.track }}]</span>
                                     <span class="msg-time"> {{ message.receivedAt }} </span>{{ message.text }}
                                     <span class="msg-latency" v-if="message.latency"> {{ message.latency }}</span>
                                 </div>
+                            </div>
+                            <div class="stats-actions">
+                                <button class="btn msg-seibtn" :class="{ on: sei }"
+                                    :title="sei ? 'SEI on: H.264 SEI user data shown, with latency for ts:<epoch ms> payloads. Click to stop parsing SEI' : 'SEI off: click to show H.264 SEI user data'"
+                                    @click="toggleSEI()">
+                                    <i class="fas fa-stopwatch"></i>
+                                    <span>SEI</span>
+                                </button>
                             </div>
                         </div>
 
@@ -741,6 +751,7 @@
                     showSettings: false,
 
                     sidePanel: options.sidePanel ? true : false, // dock the metrics panel to the right (large screens)
+                    sei: options.sei == null ? true : !!options.sei, // SEI in the Messages tab, ?sei=false to disable
                     controlsHidden: false,
                     controlsVisible: false,
                     advancedControlsVisible: false,
@@ -1344,6 +1355,7 @@
                             this.pushSEI(track, time, sei); // user_data_unregistered, other types are per-frame noise
                         }
                     };
+                    this.applySEI();
                     this.player.onAudio = (track, sample) => {
                         this._audioEnd = sample.time + sample.duration;
                         this.uiTimeline.pushAudio(track, sample);
@@ -1369,7 +1381,7 @@
                         }
                     };
 
-                    this.watchSEIDisplay();
+                    this.unwatchSEIDisplay(); // restarted by the first ts: SEI
 
                     this.setBuffer(); // to set buffer size!
                     this.player.start(params, options.timeout);
@@ -1515,6 +1527,18 @@
                     this.scrollMessagesToBottom();
                     return row;
                 },
+                toggleSEI() {
+                    this.sei = !this.sei;
+                    this.applySEI();
+                    this.updateURL();
+                },
+                // The Player parses SEI only while seiEnabled is true
+                applySEI() {
+                    this.player.seiEnabled = this.sei;
+                    if (!this.sei) {
+                        this.unwatchSEIDisplay();
+                    }
+                },
                 // SEI user data, with latency when the payload is an encoder wall-clock "ts:<epoch ms>"
                 pushSEI(track, pts, { uuid, payload }) {
                     let text = formatSEIPayload(payload);
@@ -1528,6 +1552,9 @@
                         return;
                     }
                     const row = this.pushMessage(track, text, `received +${Date.now() - ts}ms`);
+                    if (this._seiFrameCallback == null) {
+                        this.watchSEIDisplay(); // per-frame loop only for streams with ts: SEI
+                    }
                     if (this._seiFrameCallback != null && this._seiPending.length < SEI_MAX_PENDING) {
                         this._seiPending.push({ pts, ts, row });
                         this._seiPending.sort((a, b) => a.pts - b.pts); // B-frames arrive out of pts order
@@ -1810,6 +1837,9 @@
                         }
                         if(this.sidePanel) {
                             path += "&sidePanel";
+                        }
+                        if(!this.sei) {
+                            path += "&sei=false";
                         }
                         if(options.debugoverlay) {
                             path += "&debugoverlay";
