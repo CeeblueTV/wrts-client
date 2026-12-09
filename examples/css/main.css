@@ -608,6 +608,10 @@ select option { background: var(--bg); color: var(--txt); }
 .msg-row:last-child { border-bottom: none; }
 .msg-track { color: var(--accent-b); font-weight: 500; }
 .msg-time  { color: var(--txt-m); }
+.msg-latency { color: var(--accent-b); }
+.msg-seibtn { gap: 7px; padding-top: 5px; padding-bottom: 5px; font-size: 12px; font-weight: 500; }
+.msg-seibtn.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+.msg-seibtn.on:hover:not(:disabled) { background: var(--accent-b); border-color: var(--accent-b); color: #fff; }
 
 /* ── Timeline ── */
 .tl-toolbar {

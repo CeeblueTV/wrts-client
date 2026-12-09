@@ -9,6 +9,7 @@ import { Source, SourceError } from './sources/Source';
 import { ICMCD, CMCD, CMCDMode } from './media/CMCD';
 import { BufferState, IPlaying, PlaybackConstraint } from './sources/IPlaying';
 import * as Media from './media/Media';
+import * as AVC from './media/AVC';
 import { Metadata } from './media/Metadata';
 import { MediaPlayback, MediaPlaybackError } from './media/MediaPlayback';
 import { HTTPAdaptiveSource } from './sources/HTTPAdaptiveSource';
@@ -160,6 +161,16 @@ export class Player extends EventEmitter implements IPlaying, ICMCD {
      * @event
      */
     onVideo(track: number, sample: Media.Sample) {}
+
+    /**
+     * Event fired for each SEI message of a received H.264 frame, at reception time.
+     * SEI are parsed only while {@link seiEnabled} is `true`.
+     * @param track video track id
+     * @param time presentation time of the frame in milliseconds, on the `video.currentTime` scale
+     * @param sei SEI message
+     * @event
+     */
+    onSEI(track: number, time: number, sei: AVC.SEI) {}
 
     /**
      * {@inheritDoc Source.onMetadata}
@@ -757,6 +768,11 @@ export class Player extends EventEmitter implements IPlaying, ICMCD {
         this._source.tracksCombinable = value;
     }
 
+    /**
+     * Enables the SEI parsing that feeds {@link onSEI}, `false` by default, can change during playback
+     */
+    seiEnabled: boolean = false;
+
     private _mediaSource?: MediaSource;
     private _source?: Source;
     private _video: HTMLVideoElement;
@@ -988,6 +1004,9 @@ export class Player extends EventEmitter implements IPlaying, ICMCD {
                 }
                 this._playback?.appendVideo(this._metadata, trackId, sample);
                 this.onVideo(trackId, sample);
+                if (this.seiEnabled) {
+                    this._readSEI(trackId, sample);
+                }
             };
             this._source.onData = (trackId: number, sample: Media.Sample) => {
                 this.onData(trackId, sample.time, sample.duration, sample.data);
@@ -1427,6 +1446,17 @@ export class Player extends EventEmitter implements IPlaying, ICMCD {
             // A state transition must always be able to re-evaluate the rate, even if bufferAmount
             // happens to settle within BUFFER_CHANGE_STEP of its last onBufferChange right after transitioning
             this.onBufferChange();
+        }
+    }
+
+    private _readSEI(trackId: number, sample: Media.Sample) {
+        const track = this._metadata?.tracks.get(trackId);
+        if (track?.codec !== Media.Codec.H264) {
+            return;
+        }
+        const time = sample.time + (sample.compositionOffset ?? 0);
+        for (const sei of AVC.readSEI(sample.data, AVC.nalLengthSize(track.config))) {
+            this.onSEI(trackId, time, sei);
         }
     }
 

@@ -260,11 +260,22 @@
                         <!-- Messages -->
                         <div v-show="activeBottomTab === 'messages'">
                             <div class="msg-box" ref="messagesPanel">
-                                <div class="msg-empty" v-if="messages.length === 0">No data messages received yet.</div>
+                                <div class="msg-empty" v-if="messages.length === 0">
+                                    {{ sei ? 'No data or SEI messages received yet.' : 'No data messages received yet.' }}
+                                </div>
                                 <div v-for="(message, idx) in messages" :key="idx" class="msg-row">
                                     <span class="msg-track">[{{ message.track }}]</span>
                                     <span class="msg-time"> {{ message.receivedAt }} </span>{{ message.text }}
+                                    <span class="msg-latency" v-if="message.latency"> {{ message.latency }}</span>
                                 </div>
+                            </div>
+                            <div class="stats-actions">
+                                <button class="btn msg-seibtn" :class="{ on: sei }"
+                                    :title="sei ? 'SEI on: H.264 SEI user data shown, with latency for ts:<epoch ms> payloads. Click to stop parsing SEI' : 'SEI off: click to show H.264 SEI user data'"
+                                    @click="toggleSEI()">
+                                    <i class="fas fa-stopwatch"></i>
+                                    <span>SEI</span>
+                                </button>
                             </div>
                         </div>
 
@@ -514,6 +525,36 @@
             URL.revokeObjectURL(url);
         }
 
+        // SEI with a frame displayed later than this was flushed (skip, goLive), not shown
+        const SEI_MAX_LATE_MS = 500;
+        const SEI_MAX_PENDING = 100;
+
+        function formatUUID(bytes) {
+            const hex = Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
+            return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+        }
+
+        // Printable ASCII as text, anything else as hex
+        function formatSEIPayload(bytes) {
+            if (bytes.length && !bytes[bytes.length - 1]) {
+                bytes = bytes.subarray(0, -1); // C-string terminator, ffmpeg's h264_metadata adds one
+            }
+            if (bytes.every(b => b >= 0x20 && b < 0x7f)) {
+                return new TextDecoder().decode(bytes);
+            }
+            return '0x' + Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
+        }
+
+        function formatWallClock(ms) {
+            return new Date(ms).toLocaleTimeString([], {
+                hour: '2-digit',
+                minute: '2-digit',
+                second: '2-digit',
+                fractionalSecondDigits: 3,
+                hour12: false
+            });
+        }
+
         /**
          * Normalizes any error shape (a Player onStop union member, a synthesized video onerror, an
          * input-validation error) into what .player-alert renders:
@@ -710,6 +751,7 @@
                     showSettings: false,
 
                     sidePanel: options.sidePanel ? true : false, // dock the metrics panel to the right (large screens)
+                    sei: options.sei == null ? true : !!options.sei, // SEI in the Messages tab, ?sei=false to disable
                     controlsHidden: false,
                     controlsVisible: false,
                     advancedControlsVisible: false,
@@ -1308,6 +1350,12 @@
                         this._videoEnd = sample.time + sample.duration;
                         this.uiTimeline.pushVideo(track, sample);
                     };
+                    this.player.onSEI = (track, time, sei) => {
+                        if (sei.type === 5) {
+                            this.pushSEI(track, time, sei); // user_data_unregistered, other types are per-frame noise
+                        }
+                    };
+                    this.applySEI();
                     this.player.onAudio = (track, sample) => {
                         this._audioEnd = sample.time + sample.duration;
                         this.uiTimeline.pushAudio(track, sample);
@@ -1332,6 +1380,8 @@
                             this.player.adjustPlaybackRate();
                         }
                     };
+
+                    this.unwatchSEIDisplay(); // restarted by the first ts: SEI
 
                     this.setBuffer(); // to set buffer size!
                     this.player.start(params, options.timeout);
@@ -1387,6 +1437,7 @@
                     video.autoplay = true;
                     video.onloadeddata = null;
                     video.onerror = null;
+                    this.unwatchSEIDisplay();
 
                     this.audioTracks = new Map();
                     this.audioTrack = 'Audio';
@@ -1457,13 +1508,16 @@
                         }
                     });
                 },
-                pushMessage(track, data) {
+                // Returns the reactive row, so the caller can complete it later
+                pushMessage(track, data, latency = '') {
                     this.messages.push({
                         track,
                         receivedAt: this.formatReceptionTime(),
                         // One row per message: newlines would break the fixed-height monospace layout
-                        text: Util.stringify(data).replace(/[\r\n]+/g, ' ')
+                        text: (typeof data === 'string' ? data : Util.stringify(data)).replace(/[\r\n]+/g, ' '),
+                        latency
                     });
+                    const row = this.messages[this.messages.length - 1];
                     if (this.messages.length > MAX_MESSAGES) {
                         this.messages.splice(0, this.messages.length - MAX_MESSAGES);
                     }
@@ -1471,6 +1525,72 @@
                         this.unreadMessages += 1;
                     }
                     this.scrollMessagesToBottom();
+                    return row;
+                },
+                toggleSEI() {
+                    this.sei = !this.sei;
+                    this.applySEI();
+                    this.updateURL();
+                },
+                // The Player parses SEI only while seiEnabled is true
+                applySEI() {
+                    this.player.seiEnabled = this.sei;
+                    if (!this.sei) {
+                        this.unwatchSEIDisplay();
+                    }
+                },
+                // SEI user data, with latency when the payload is an encoder wall-clock "ts:<epoch ms>"
+                pushSEI(track, pts, { uuid, payload }) {
+                    let text = formatSEIPayload(payload);
+                    const ts = Number(/^ts:(\d+)$/.exec(text)?.[1]);
+                    if (ts) {
+                        text += ` (${formatWallClock(ts)})`;
+                    }
+                    text = `SEI ${formatUUID(uuid)} ${text} pts=${pts}ms`;
+                    if (!ts) {
+                        this.pushMessage(track, text);
+                        return;
+                    }
+                    const row = this.pushMessage(track, text, `received +${Date.now() - ts}ms`);
+                    if (this._seiFrameCallback == null) {
+                        this.watchSEIDisplay(); // per-frame loop only for streams with ts: SEI
+                    }
+                    if (this._seiFrameCallback != null && this._seiPending.length < SEI_MAX_PENDING) {
+                        this._seiPending.push({ pts, ts, row });
+                        this._seiPending.sort((a, b) => a.pts - b.pts); // B-frames arrive out of pts order
+                    }
+                },
+                // Completes each SEI row with its latency at the frame's display time
+                watchSEIDisplay() {
+                    this.unwatchSEIDisplay();
+                    const video = this.$refs.video;
+                    if (!video.requestVideoFrameCallback) {
+                        return; // reception latency only
+                    }
+                    const onFrame = (now, meta) => {
+                        const mediaTime = meta.mediaTime * 1000;
+                        while (this._seiPending.length && this._seiPending[0].pts <= mediaTime + 1) {
+                            const sei = this._seiPending.shift();
+                            const late = mediaTime - sei.pts;
+                            if (late > SEI_MAX_LATE_MS) {
+                                sei.row.latency += ', not displayed';
+                                continue;
+                            }
+                            // performance clock → wall clock, back-dated if this frame was shown before this callback
+                            const displayedAt =
+                                Date.now() - (performance.now() - meta.expectedDisplayTime) - late / (video.playbackRate || 1);
+                            sei.row.latency += `, displayed +${Math.round(displayedAt - sei.ts)}ms`;
+                        }
+                        this._seiFrameCallback = video.requestVideoFrameCallback(onFrame);
+                    };
+                    this._seiFrameCallback = video.requestVideoFrameCallback(onFrame);
+                },
+                unwatchSEIDisplay() {
+                    if (this._seiFrameCallback != null) {
+                        this.$refs.video.cancelVideoFrameCallback(this._seiFrameCallback);
+                    }
+                    this._seiFrameCallback = null;
+                    this._seiPending = [];
                 },
                 // Docks the graph/messages panel to the right of the video instead of below it.
                 toggleSidePanel() {
@@ -1717,6 +1837,9 @@
                         }
                         if(this.sidePanel) {
                             path += "&sidePanel";
+                        }
+                        if(!this.sei) {
+                            path += "&sei=false";
                         }
                         if(options.debugoverlay) {
                             path += "&debugoverlay";

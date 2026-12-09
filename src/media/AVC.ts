@@ -31,6 +31,109 @@ export function nalType(byte: number): NAL {
     return byte & 0x1f;
 }
 
+/**
+ * SEI message of an H.264 frame
+ */
+export type SEI = {
+    /**
+     * SEI payloadType, for example 1 = pic_timing, 4 = user_data_registered_itu_t_t35 (captions),
+     * 5 = user_data_unregistered
+     */
+    type: number;
+    /**
+     * 16-byte UUID, set for user_data_unregistered only
+     */
+    uuid?: Uint8Array;
+    /**
+     * Payload, without emulation-prevention bytes, and after the UUID for user_data_unregistered
+     */
+    payload: Uint8Array;
+};
+
+/**
+ * Size of the NAL unit length prefix in samples
+ * @param config avcC configuration of the track
+ * @returns 1, 2 or 4, and 4 without configuration
+ */
+export function nalLengthSize(config?: Uint8Array): number {
+    return config && config.length > 4 ? (config[4] & 0x03) + 1 : 4;
+}
+
+/**
+ * Removes the emulation-prevention bytes of a NAL unit (00 00 03 → 00 00)
+ * @param data NAL unit bytes
+ * @returns RBSP bytes, `data` itself when there is nothing to remove
+ */
+export function unescapeRBSP(data: Uint8Array): Uint8Array {
+    let out: Uint8Array | undefined;
+    let size = 0;
+    let zeros = 0;
+    for (let i = 0; i < data.length; ++i) {
+        const byte = data[i];
+        if (zeros >= 2 && byte === 3) {
+            if (!out) {
+                out = new Uint8Array(data.length);
+                out.set(data.subarray(0, i));
+                size = i;
+            }
+            zeros = 0;
+            continue;
+        }
+        zeros = byte ? 0 : zeros + 1;
+        if (out) {
+            out[size++] = byte;
+        }
+    }
+    return out ? out.subarray(0, size) : data;
+}
+
+/**
+ * Reads the SEI messages of an H.264 sample made of length-prefixed NAL units (AVCC)
+ * @param data sample bytes
+ * @param lengthSize size of the NAL unit length prefix, see {@link nalLengthSize}
+ * @returns SEI messages in bitstream order
+ */
+export function readSEI(data: Uint8Array, lengthSize: number = 4): SEI[] {
+    const result: SEI[] = [];
+    let i = 0;
+    while (i + lengthSize <= data.length) {
+        let size = 0;
+        for (let j = 0; j < lengthSize; ++j) {
+            size = size * 256 + data[i++];
+        }
+        const end = Math.min(i + size, data.length);
+        if (size && nalType(data[i]) === NAL.SEI) {
+            const rbsp = unescapeRBSP(data.subarray(i + 1, end)); // skip the NAL header
+            let pos = 0;
+            // 0x80 = rbsp_trailing_bits
+            while (pos < rbsp.length && rbsp[pos] !== 0x80) {
+                let type = 0;
+                while (rbsp[pos] === 0xff) {
+                    type += rbsp[pos++];
+                }
+                type += rbsp[pos++];
+                let payloadSize = 0;
+                while (rbsp[pos] === 0xff) {
+                    payloadSize += rbsp[pos++];
+                }
+                payloadSize += rbsp[pos++];
+                if (!(pos + payloadSize <= rbsp.length)) {
+                    break; // truncated, also covers NaN from reading past the end
+                }
+                const payload = rbsp.subarray(pos, pos + payloadSize);
+                if (type === 5 && payloadSize >= 16) {
+                    result.push({ type, uuid: payload.subarray(0, 16), payload: payload.subarray(16) });
+                } else {
+                    result.push({ type, payload });
+                }
+                pos += payloadSize;
+            }
+        }
+        i = end;
+    }
+    return result;
+}
+
 export function readVideoConfig(data: Uint8Array): VideoConfig {
     const reader = new BinaryReader(data);
     reader.next(5); // skip avcC version 1 + 3 bytes of profile, compatibility, level + 1 byte xFF
