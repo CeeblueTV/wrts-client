@@ -169,7 +169,8 @@ To help you get started, we provide the following examples:
 - [/examples/player.html](./examples/player.html) - Play a stream
 - [/examples/dash-player.html](./examples/dash-player.html) - Play a DASH stream with latency, buffer, playback-rate and stall metrics
 
-> The DASH example follows the manifest by default and includes experimental 750 ms and 500 ms targets; its reception timeline shows when samples reach the parser, not individual frame network-arrival times.
+> The DASH example uses the manifest's latency target by default. You can set a custom target or choose a network profile (`ideal` 600 ms, `normal` 1,000 ms, `distant` 2,000 ms, `unstable` 4,000 ms).
+> The reception timeline shows when samples reach the parser. Actual frame arrival times may differ.
 
 > [!TIP]
 > 
