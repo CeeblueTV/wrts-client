@@ -345,35 +345,27 @@
                         ['-manual-', [
                             "Manually configure a latency target high enough to absorb the variations caused by network fluctuations.",
                         ]],
-                        ['manifest target', [
+                        ['default', [
                             "Follow the manifest's ServiceDescription latency or suggestedPresentationDelay, using dash.js default buffering and catch-up settings.",
-                        ]],
-                        ['experimental', [
-                            "Push toward 500ms on a very clean connection. Expect more stalls or catch-up seeks if chunks arrive late.",
-                            500
-                        ]],
-                        ['ultra low latency', [
-                            "Aggressive 750ms target with fast catch-up and a small buffer margin. Increase the target if playback stalls.",
-                            750
                         ]],
                         ['ideal', [
                             "Ideal network conditions for low latency: streamer and player are geographically close with minimal intermediary hops.",
-                            1000
+                            600
                         ]],
                         ['normal', [
                             "A stable and reliable network between streamer and player, making their geographical distance negligible.",
-                            1500
+                            1000
                         ]],
                         ['distant', [
                             "Streamer and player are significantly distant and/or the connection involves multiple intermediaries (e.g., VPNs, CDN providers).",
-                            2500
+                            2000
                         ]],
                         ['unstable', [
                             "A resilient configuration designed for maximum stability even on challenging networks, prioritizing robustness over low latency.",
-                            3500
+                            4000
                         ]],
                     ]),
-                    netProfile: 'manifest target',
+                    netProfile: 'default',
                     videoTracks: new Map(),
                     videoTrack: 'Video',
                     videoTrackId: undefined,
@@ -759,7 +751,7 @@
                         // requiring Content-Length. MOOF_PARSING is already its throughput default.
                         // Keep the LoL+ slowdown threshold below the target so sub-second playback
                         // can catch up. Also lower the default 300ms synthetic-stall threshold.
-                        // Reset every override when returning to the manifest target (or manual 0).
+                        // Reset every override when returning to the default profile (or manual 0).
                         this.player.updateSettings({
                             streaming: {
                                 delay: { liveDelay },
