@@ -290,12 +290,14 @@ body {
     box-shadow: 0 8px 22px rgba(0,0,0,.45);
 }
 .pc-btn:hover { background: var(--accent-b); transform: scale(1.08); }
+.pc-latency.is-on { background: var(--ok); }
+.pc-latency i { font-size: .82em; }
 
 @media (max-width: 580px) {
     .player-action { width: 72px; height: 72px; }
     .player-action i { font-size: 26px; }
     .pc-btn { width: 64px; height: 64px; font-size: 22px; }
-    .player-ctrls { gap: 28px; }
+    .player-ctrls { gap: 16px; }
 }
 
 /* ── Field label ── */
@@ -427,6 +429,33 @@ select option { background: var(--bg); color: var(--txt); }
 /* Stream input takes full width; controls row holds the rest */
 .stream-row .inp { width: 100%; }
 
+/* Collapsible settings panel */
+.settings-panel { margin-top: 14px; }
+.controls-toggle {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    width: 100%;
+    padding: 5px 2px 7px;
+    border: none;
+    border-bottom: 1px solid var(--border);
+    background: none;
+    color: var(--txt-m);
+    font-family: var(--f-body);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: .06em;
+    text-transform: uppercase;
+    cursor: pointer;
+    transition: color var(--t), border-color var(--t);
+}
+.controls-toggle:hover { color: var(--txt-2); border-color: var(--border-s); }
+.controls-toggle .fa-sliders { color: var(--accent); font-size: 11px; }
+.controls-toggle span { flex: 1; text-align: left; }
+.controls-toggle .fa-chevron-down { font-size: 10px; transition: transform var(--t); }
+.settings-panel.collapsed .controls-toggle { border-bottom-color: transparent; }
+.settings-panel.collapsed .controls-toggle .fa-chevron-down { transform: rotate(-90deg); }
+
 .ctrl-row {
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -437,31 +466,35 @@ select option { background: var(--bg); color: var(--txt); }
 /* dash-player.html — three controls, the DASH control bar owns mute and playback */
 .ctrl-row-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 
-/* Network profile row — single compact line, one variant per page.
-   Grid-template-areas keep description glued under profile on mobile. */
+/* Legend for the AFS* toggle. */
+.ctrl-note {
+    font-size: 11px;
+    color: var(--txt-m);
+    margin-top: 6px;
+}
+
+/* Network preset + buffer min/max on a single compact line.
+   Grid-template-areas keep the description glued under the preset on mobile. */
 .net-row {
     display: grid;
     gap: 8px;
     align-items: end;
-}
-/* player.html — profile + buffer min/max */
-.net-row.net-buffers {
     grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr) minmax(0, 1fr);
     grid-template-areas:
         'profile bufmin bufmax'
         'desc    desc   desc';
 }
-/* dash-player.html — profile + latency target */
+.net-row .net-prof { grid-area: profile; }
+.net-row .buf-min  { grid-area: bufmin; }
+.net-row .buf-max  { grid-area: bufmax; }
+.net-row .latency-target { grid-area: latencytarget; }
+/* dash-player.html — profile + latency target instead of buffer min/max */
 .net-row.net-latency {
     grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
     grid-template-areas:
         'profile latencytarget'
         'desc    desc';
 }
-.net-row .net-prof { grid-area: profile; }
-.net-row .buf-min  { grid-area: bufmin; }
-.net-row .buf-max  { grid-area: bufmax; }
-.net-row .latency-target { grid-area: latencytarget; }
 .net-row .net-desc { grid-area: desc; }
 .net-row .lbl { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
@@ -525,18 +558,15 @@ select option { background: var(--bg); color: var(--txt); }
 @media (min-width: 1200px) {
     .layout-btn { display: inline-flex; align-items: center; }
     html.layout-side .shell { max-width: 1600px; }
+    /* Top-aligned flex columns: each keeps its content height (a spanning grid item overgrew the page) */
     html.layout-side .stage {
-        display: grid;
-        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-        column-gap: 18px;
-        align-items: start;
+        display: flex;
+        align-items: flex-start;
+        gap: 18px;
     }
-    /* video + controls stack in the left column; the panel fills the right one */
-    html.layout-side .stage > * { grid-column: 1; }
-    html.layout-side .stage > .stage-panel {
-        grid-column: 2;
-        grid-row: 1 / span 20;
-        align-self: stretch;
+    html.layout-side .stage-main,
+    html.layout-side .stage-panel {
+        flex: 1 1 0;
         min-width: 0;
     }
 }
@@ -633,6 +663,9 @@ select option { background: var(--bg); color: var(--txt); }
 }
 
 /* ── Modal ── */
+/* Set while a modal is open: the dialog scrolls on its own, the page behind must not */
+body.modal-open { overflow: hidden; }
+
 .modal-back {
     position: fixed; inset: 0;
     background: var(--modal-back);
@@ -789,8 +822,6 @@ select option { background: var(--bg); color: var(--txt); }
 @media (max-width: 480px) {
     .net-row {
         grid-template-columns: 1fr 1fr;
-    }
-    .net-row.net-buffers {
         grid-template-areas:
             'profile profile'
             'desc    desc'

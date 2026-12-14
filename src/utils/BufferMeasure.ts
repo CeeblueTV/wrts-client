@@ -5,14 +5,15 @@
  */
 
 /**
- * Collects normalized buffer measurements and exposes the observed range.
+ * Collects buffer measurements and exposes the observed range after removing
+ * the drift caused by the requested playback rate.
  *
  * Buffer amounts and durations are expressed in milliseconds. Measurement times
  * are Unix timestamps in milliseconds.
  */
 export class BufferMeasure {
     /**
-     * Lowest normalized buffer amount observed, or `0` before the first measurement.
+     * Lowest buffer amount observed, or `0` before the first measurement.
      */
     get low(): number {
         return this._low;
@@ -24,7 +25,7 @@ export class BufferMeasure {
         return this._lowTime;
     }
     /**
-     * Highest normalized buffer amount observed, or `0` before the first measurement.
+     * Highest buffer amount observed, or `0` before the first measurement.
      */
     get high(): number {
         return this._high;
@@ -35,11 +36,20 @@ export class BufferMeasure {
     get highTime(): number {
         return this._highTime;
     }
+
     /**
-     * Time of the latest accepted measurement, or `0` before the first measurement.
+     * Reference time used to compensate the next measurement, or `0` when no previous interval should be compensated.
      */
-    get time(): number {
-        return this._time;
+    get lastTime(): number {
+        return this._lastTime;
+    }
+    /**
+     * Changes the reference time used by the next measurement.
+     * Set it to `0` to exclude a discontinuous interval, such as a seek or starting phase, without clearing the
+     * collected extrema or the accumulated playback-rate drift.
+     */
+    set lastTime(value: number) {
+        this._lastTime = value;
     }
 
     /**
@@ -54,7 +64,7 @@ export class BufferMeasure {
     }
 
     /**
-     * Difference between the highest and lowest normalized buffer amounts.
+     * Difference between the highest and lowest buffer amounts.
      * Returns `0` until both observations are available.
      */
     get lowHighRange(): number {
@@ -64,62 +74,34 @@ export class BufferMeasure {
         return this._high - this._low;
     }
 
-    /**
-     * Whether samples are being ignored while the initial playback-speed reaches real-time speed.
-     */
-    get starting() {
-        return this._starting != null;
-    }
-
-    /**
-     * Whether the buffer measurements are currently being ignored
-     * due to the initial playback-speed being below real-time speed.
-     */
-    set starting(value: boolean) {
-        this._starting = value ? 0 : undefined;
-    }
-
     private _low: number = 0;
     private _lowTime: number = 0;
     private _high: number = 0;
     private _highTime: number = 0;
-    private _time: number = 0;
-    private _starting?: number;
+    private _lastTime: number = 0;
+    private _rateDrift: number = 0;
 
     /**
-     * Adds a buffer measurement normalized for the current playback speed.
-     *
-     * When {@link starting} is enabled, initial samples are ignored while the
-     * playback-speed estimate increases below real-time speed.
+     * Adds a buffer measurement corrected for the drift caused by the requested playback rate.
      *
      * @param bufferAmount Current buffered media duration in milliseconds.
-     * @param playbackSpeed Estimated playback speed, where `1` is real-time speed.
+     * @param playbackRate Playback rate applied since the previous measurement.
      */
-    set(bufferAmount: number, playbackSpeed: number) {
-        // Ignore initial values while the playback-speed reaches real-time speed
-        if (this._starting != null) {
-            if (playbackSpeed < 1 && playbackSpeed >= this._starting) {
-                this._starting = playbackSpeed;
-                return;
-            }
-            this._starting = undefined;
-        }
-        // Compute buffer amount relative to playback rate
-        if (playbackSpeed > 1) {
-            bufferAmount /= playbackSpeed;
-        } else if (playbackSpeed < 1) {
-            bufferAmount *= playbackSpeed;
-        }
-        bufferAmount = Math.round(bufferAmount);
+    set(bufferAmount: number, playbackRate: number = 1) {
         // Save the current time and update low/high values
-        this._time = Date.now();
+        const time = Date.now();
+        if (this._lastTime) {
+            this._rateDrift += (playbackRate - 1) * (time - this._lastTime);
+        }
+        this._lastTime = time;
+        bufferAmount = Math.round(bufferAmount + this._rateDrift);
         if (!this._lowTime || bufferAmount <= this._low) {
             this._low = bufferAmount;
-            this._lowTime = this._time;
+            this._lowTime = time;
         }
         if (!this._highTime || bufferAmount >= this._high) {
             this._high = bufferAmount;
-            this._highTime = this._time;
+            this._highTime = time;
         }
     }
 }

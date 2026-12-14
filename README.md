@@ -101,20 +101,17 @@ player.start({
 
 ## Playback rate adaptation
 
-To stay close to the live edge and protect against stalls when the network worsens, the default `Player` continuously adjusts `<video>.playbackRate` from the buffer state — speeding up slightly to catch back up to live (up to 1.16x) and slowing down when the buffer runs low (down to 0.84x). This is a deliberate compromise: we prioritise low latency and stall protection over perfectly smooth audio.
+To stay close to the live edge and protect against stalls when the network worsens, the default `Player` adjusts `<video>.playbackRate` from the buffer state on every supported platform, including environments exposing `ManagedMediaSource`. It switches to 1.1x when the buffer is `HIGH`, to 0.9x when it is `LOW`, and back to 1x when it is `OK`. This is a deliberate compromise: we prioritise low latency and stall protection over perfectly smooth audio.
 
-On **iOS / Safari**, that compromise can be audible — rate changes there sometimes produce small audio glitches. The default is still to adapt, because for most applications the latency / stall benefits outweigh the cost. If smoother audio matters more for your use case, disable adaptation on iOS / Safari (detected via `ManagedMediaSource`):
+There is no Safari-specific workaround in `onBufferChange` or `adjustPlaybackRate`. To disable automatic playback-rate adaptation, override `onBufferChange` without calling `adjustPlaybackRate`:
 
 ```javascript
 player.onBufferChange = () => {
-   if (window.ManagedMediaSource) {
-      return; // iOS / Safari — skip playbackRate adjustments
-   }
-   player.adjustPlaybackRate();
+   // Keep the current playback rate.
 };
 ```
 
-To narrow the range on any platform, override `onBufferChange` and pass custom percentages to `player.adjustPlaybackRate(minRate, maxRate)` (default 84 / 116).
+To use different rates, override `onBufferChange` and pass custom percentages to `player.adjustPlaybackRate(minRate, maxRate)` (default 90 / 110).
 
 
 ## DRM
@@ -141,7 +138,9 @@ player.start({
 });
 ```
 
-At runtime the player negotiates the most-preferred key system supported by the current browser.
+At runtime the player tries the key systems in the order of the `contentProtection` keys and uses the first one the current browser supports.
+
+A certificate is optional for Widevine (a service certificate). Once configured, though, it is required: if it fails to load or the CDM refuses it, that key system is not used, and its error reaches the app through `onStop` when no other key system works.
 
 > [!TIP]
 > The [MediaKeysEngine](./src/media/keys/MediaKeysEngine.ts) can also be used standalone (outside of `Player`), for example to drive EME from another player.
@@ -155,8 +154,8 @@ For browser playback, prefer **Widevine** where it is available. PlayReady is fu
 ```javascript
 player.onBufferChange = () => {
    // Disable playback rate increase to avoid audio artifacts and video lag with PlayReady on Edge
-   // Keep the ability to decrease playback rate between [0.84, 0.92] to reduce the risk of stall when the network condition worsen
-   player.adjustPlaybackRate(84, 100);
+   // Keep the ability to decrease playback rate to reduce the risk of stalls when network conditions worsen
+   player.adjustPlaybackRate(90, 100);
 };
 ```
 
@@ -262,9 +261,10 @@ log.level = false; // suppresses all log output, the opposite `true` value displ
 
 WebRTS integrates support for [CMCD (Common Media Client Data)] to provide real-time client-side metrics to the server. These metrics help monitor and enhance the viewer's experience by reporting playback quality, buffer status, bitrate adaptation, and other key data points. By leveraging CMCD, WebRTS enables more efficient server-side decision-making for network management, content delivery optimization, and improved end-user quality of service.
 
-By default CMCD is disabled, but you can enable it by setting the `cmcd` property in the [Player](./src/Player.ts) object. The following properties are available for customization:
+By default CMCD is disabled, but you can enable it by setting the `cmcd` property in the [Player](./src/Player.ts) object. These properties belong to the running stream: set them in `onStart`, which fires on every start (setting them on a stopped player throws). The following properties are available for customization:
 
 ```javascript
+player.onStart = () => {
    // Set the level of CMCD data to be sent:
    // 'full' sends all available keys, 'short' sends only the necessary keys, 'none' disables CMCD
    player.cmcd = CMCD.NONE;
@@ -275,6 +275,7 @@ By default CMCD is disabled, but you can enable it by setting the `cmcd` propert
 
    // Specify a unique session ID for tracking the client session
    player.cmcdSid = 'client-session-id';
+};
 ```
 
 > [!TIP]

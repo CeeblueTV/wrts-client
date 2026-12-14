@@ -7,7 +7,7 @@
 import { ILog, Connect, Util, EventEmitter, ByteRate, PlayerStats } from '@ceeblue/web-utils';
 import { Source, SourceError } from './sources/Source';
 import { ICMCD, CMCD, CMCDMode } from './media/CMCD';
-import { BufferState, IPlaying } from './sources/IPlaying';
+import { BufferState, IPlaying, PlaybackConstraint } from './sources/IPlaying';
 import * as Media from './media/Media';
 import { Metadata } from './media/Metadata';
 import { MediaPlayback, MediaPlaybackError } from './media/MediaPlayback';
@@ -19,28 +19,26 @@ import { BufferMeasure } from './utils/BufferMeasure';
 const PAST_BUFFER = 20; // seconds
 const BUFFER_LIMIT_LOW = 200; // ms
 const BUFFER_LIMIT_HIGH = 1000; // ms
+const BUFFER_SEEK_MARGIN = 70; // ms
 const TIMEOUT = 14000; // at least superior to max gop duration (10s)
 const BUFFER_CHANGE_STEP = 50; // ms
 
-const BUFFER_AUTO_MIN_WINDOW = 200; // ms, absolute floor, the measured rate change impact widens it when larger
-const BUFFER_AUTO_MIN_TRY_DELAY = 5000; // ms
-
-const PLAYBACK_RATE_MAX = 116; // Default maxRate, 116 means max 16% increase of the playback rate when buffer is full
-const PLAYBACK_RATE_MIN = 84; // Default minRate, 84 means max 16% decrease of the playback rate when buffer is low
-const RATE_SETTLE_MS = 1500; // How long a rate change is observed: long enough to see the decoder hiccup it causes
-
-const FREEZE_CHECK_MS = 250; // Freeze-detection timer period, independent of the 'timeupdate' event
-const FREEZE_RATIO = 0.1; // Below 10% of the expected progress in one tick counts as a frozen tick
-const FREEZE_CONFIRM_TICKS = 2; // Consecutive frozen ticks (500ms) required to confirm a freeze
-const FREEZE_RECOVER_MS = 2000; // Hold at 1x this long after a confirmed freeze before accelerating again
-
 const root = typeof window !== 'undefined' ? window : global;
-
-let _maximumResolution: Media.Resolution | undefined;
-root.addEventListener('resize', () => (_maximumResolution = Media.screenResolution()));
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const ManagedMediaSource = (root as any).ManagedMediaSource;
+const BUFFER_AUTO_MIN_WINDOW = ManagedMediaSource ? 400 : 200; // ms
+const BUFFER_AUTO_MEASURE_MARGIN = 40; // ms
+const BUFFER_AUTO_TRY_DELAY = 7000; // ms
+
+const PLAYBACK_RATE_MAX = 110; // Default playback rate when the buffer is high: 10% faster
+const PLAYBACK_RATE_MIN = 90; // Default playback rate when the buffer is low: 10% slower
+const PLAYBACK_CONSTRAINT_THRESHOLD = 0.05; // 5%
+
+// Default screen limit, initialized with the current screen resolution then refreshed on resize.
+// null means that the screen resolution cannot be determined, so no resolution limit can be applied.
+let _maximumResolution = Media.screenResolution() ?? null;
+root.addEventListener('resize', () => (_maximumResolution = Media.screenResolution() ?? null));
 
 export type PlayerError =
     /**
@@ -55,6 +53,10 @@ export type PlayerError =
      * Represents a Data timeout error
      */
     | { type: 'PlayerError'; name: 'Data timeout' }
+    /**
+     * Represents a Playback timeout error
+     */
+    | { type: 'PlayerError'; name: 'Playback timeout' }
     /**
      * Represents a unsupported feature requiring to update the browser
      */
@@ -88,7 +90,7 @@ export type PlayerError =
  * Use Player to start playing a WebRTS stream.
  *
  * You can implement and use a custom {@link Source} by passing it as the second argument in the constructor.
- * If not provided, {@link Player.start} will attempt to determine the protocol from {@link Connect.Params.endPoint}
+ * If not provided, {@link Player.start} will attempt to determine the protocol from {@link Connect.Params | Connect.Params.endPoint}
  * to instantiate the corresponding {@link Source.registerClass} or fall back to the default {@link HTTPAdaptiveSource}.
  *
  * You can initialize tracks selection by playing with {@link onMetadata}
@@ -202,15 +204,6 @@ export class Player extends EventEmitter implements IPlaying, ICMCD {
     }
 
     /**
-     * Event fired when a silent freeze is detected: `currentTime` stops advancing despite a healthy
-     * buffer and no native `waiting` event (typically Safari or PlayReady choking on a playbackRate change)
-     * @event
-     */
-    onFreeze(bufferMs: number) {
-        this.log(`Playback freeze detected (buffer=${bufferMs}ms)`).warn();
-    }
-
-    /**
      * @override
      * {@inheritDoc IPlaying.onAudioSkipping}
      * @event
@@ -241,23 +234,25 @@ export class Player extends EventEmitter implements IPlaying, ICMCD {
     onVideoAppended(data: Uint8Array) {}
 
     /**
-     * Event fire when the buffer amount changes  by at least BUFFER_CHANGE_STEP ms
-     * @event
+     * Event fired once when the starting phase ends, then when the buffer amount changes by at least
+     * `BUFFER_CHANGE_STEP` milliseconds or when the {@link bufferState} changes. Not fired during the starting phase.
      *
-     * Note: on iPhone / iOS / Safari, playbackRate changes can produce audible glitches during live streaming.
-     * In that case you can override `onBufferChange` to disable playbackRate adaptation on iOS / Safari
-     * (detected via `ManagedMediaSource`).
+     * The default implementation calls {@link adjustPlaybackRate}.
+     * Override this event without calling {@link adjustPlaybackRate} to disable that automatic playback-rate adjustment.
+     *
+     * @event
      */
     onBufferChange(): void {
         this.adjustPlaybackRate();
     }
 
     /**
-     * Event fired when MediaKeys state changes if contentProtection is found in the metadata
+     * Event fired with the {@link MediaKeysEngine} once its MediaKeys are attached to the video element, and without
+     * argument once their release has ended, successfully or not, if contentProtection is found in the metadata
      *
      * MediaKeys support can be disabled by setting no contentProtection in the player parameters
      *
-     * @param mediaKeysEngine The MediaKeys engine instance when ready, undefined when released
+     * @param mediaKeysEngine The MediaKeys engine instance when ready, undefined once the release has ended
      * @event
      */
     onMediaKeys(mediaKeysEngine?: MediaKeysEngine) {}
@@ -368,9 +363,12 @@ export class Player extends EventEmitter implements IPlaying, ICMCD {
      */
     set bufferLimitLow(value: number) {
         value = Math.round(value);
+        const window = this._bufferLimitHigh - this._bufferLimitLow;
         this._bufferLimitLow = value;
         // to fix bufferLimitHigh and update _bufferLimitMiddle
-        this._setBufferLimitHigh(Math.max(value, this._bufferLimitHigh));
+        this._setBufferLimitHigh(
+            Math.max(value, this._bufferLimitHighAuto ? this._bufferLimitLow + window : this._bufferLimitHigh)
+        );
     }
 
     /**
@@ -393,12 +391,15 @@ export class Player extends EventEmitter implements IPlaying, ICMCD {
      * Set the high-buffer threshold for {@link BufferState.HIGH} in milliseconds
      *
      * If set to undefined, the buffer limit will be automatically computed based
-     * on the low-buffer threshold and the network conditions.
+     * on the low-buffer threshold and the buffer variations observed during playback.
      * It's the default behavior.
      */
     set bufferLimitHigh(value: number | undefined) {
         if (value == null) {
-            this._bufferLimitHighAuto = new AdaptiveRetry('Buffer', { minimumTryDelay: BUFFER_AUTO_MIN_TRY_DELAY });
+            this._bufferLimitHighAuto = new AdaptiveRetry('Buffer', {
+                minimumTryDelay: BUFFER_AUTO_TRY_DELAY,
+                learningTryStep: BUFFER_AUTO_TRY_DELAY
+            });
             this._bufferMeasure = new BufferMeasure();
             // to fix bufferLimitHigh and update _bufferLimitMiddle
             this._setBufferLimitHigh(this._bufferLimitHigh);
@@ -439,6 +440,17 @@ export class Player extends EventEmitter implements IPlaying, ICMCD {
     }
 
     /**
+     * Gets the live playback position in seconds, where {@link goLive} moves the playback head
+     */
+    get liveTarget(): number {
+        // The middle buffer position to avoid MBR change, and in a valid range superior or equals to startTime
+        return Math.max(
+            this.startTime,
+            this.endTime - Math.max(this._bufferLimitLow, this._bufferLimitMiddle - BUFFER_SEEK_MARGIN) / 1000
+        );
+    }
+
+    /**
      * Gets the current playback time in seconds
      */
     get currentTime(): number {
@@ -454,18 +466,60 @@ export class Player extends EventEmitter implements IPlaying, ICMCD {
     }
 
     /**
+     * Set video playback rate
+     */
+    set playbackRate(value: number) {
+        const playbackRate = this._video.playbackRate;
+        // Some browsers expose playbackRate with float32 precision. Avoid an assignment when both values represent the
+        // same float32, as it may fire a ratechange event and briefly disrupt playback.
+        if (Math.fround(playbackRate) !== Math.fround(value)) {
+            this._video.playbackRate = value;
+            this.log(
+                `Change playback rate from ${playbackRate} to ${this._video.playbackRate} (bufferAmount=${this.bufferAmount}ms)`
+            ).info();
+            if (playbackRate > 1 && this._video.playbackRate <= 1) {
+                // Reset dropped-frame measurements after accelerated playback to prevent it from skewing the ratio.
+                this._droppedVideoFrames = this._video.getVideoPlaybackQuality().droppedVideoFrames;
+                this._droppedFramePerSecond.clear();
+            }
+        }
+    }
+
+    /**
      * @override
      * {@inheritDoc IPlaying.playbackSpeed}
      */
     get playbackSpeed(): number {
-        return Math.ceil(this._playbackSpeed.exact()) / 100;
+        return this._computePlaybackSpeed();
     }
 
     /**
-     * Number of silent freezes detected since the last {@link Player.start}, see {@link Player.onFreeze}
+     * @override
+     * {@inheritDoc IPlaying.playbackConstraint}
      */
-    get freezeCount(): number {
-        return this._freezeCount;
+    get playbackConstraint(): PlaybackConstraint | undefined {
+        if (!this._source || this._paused || this._starting) {
+            return;
+        }
+
+        // Only measure slowdown when buffered media exceeds the accurate range,
+        // because slow playback may otherwise be caused by insufficient input.
+        const playbackSpeed = this.playbackSpeed;
+        const playbackRate = this.playbackRate;
+        const slowdownRatio =
+            this.bufferAmount > this._bufferLimitHigh && playbackRate > 0 && !this._playbackSpeed.increasing
+                ? Math.min(Math.max(0, 1 - playbackSpeed / playbackRate), 1)
+                : 0;
+
+        // Clamp the ratio because the input and renderer measurements use independent time windows.
+        const videoFPS = this._source.videoPerSecond;
+        // Accelerated playback can intentionally skip frames to match the display refresh rate.
+        const droppedRatio =
+            playbackRate <= 1 && videoFPS ? Math.min(Math.max(0, this._droppedFramePerSecond.exact() / videoFPS), 1) : 0;
+
+        if (droppedRatio > PLAYBACK_CONSTRAINT_THRESHOLD || slowdownRatio > PLAYBACK_CONSTRAINT_THRESHOLD) {
+            return { droppedRatio, slowdownRatio };
+        }
     }
 
     /**
@@ -536,15 +590,17 @@ export class Player extends EventEmitter implements IPlaying, ICMCD {
      * @override
      * {@inheritDoc IPlaying.maximumResolution}
      */
-    get maximumResolution(): Media.Resolution | undefined {
-        return this._maximumResolution ?? _maximumResolution;
+    get maximumResolution(): Media.Resolution | null {
+        return this._maximumResolution === undefined ? _maximumResolution : this._maximumResolution;
     }
 
     /**
-     * Set maximum resolution that the MBR algo can reach, undefined means no limit.
-     * Defaults to the value of {@link Media.screenResolution}
+     * Set maximum resolution that the MBR algo can reach:
+     * - a Resolution applies an explicit limit;
+     * - undefined restores the default screen limit, see {@link Media.screenResolution};
+     * - null disables the resolution limit.
      */
-    set maximumResolution(value: Media.Resolution | undefined) {
+    set maximumResolution(value: Media.Resolution | null | undefined) {
         this._maximumResolution = value;
     }
 
@@ -562,10 +618,23 @@ export class Player extends EventEmitter implements IPlaying, ICMCD {
         if (!this.running) {
             throw Error('Start the player before to pause playback');
         }
+        const wasPaused = this._paused;
         this._paused = value;
         if (this._paused) {
+            if (!this._buffering) {
+                // An intentional pause must not be reported as a playback timeout.
+                clearTimeout(this._timeout?.id);
+                // Like at the beginning, reinit starting phase to anticipate the playback resume
+                this._starting = 0; // force restarting!
+                this._waitStarting();
+            }
             this._video.pause();
         } else {
+            if (wasPaused) {
+                // Restart buffer learning after an intentional pause.
+                this._bufferMeasure = new BufferMeasure();
+                this._bufferLimitHighAuto?.rearm();
+            }
             this._tryToPlay();
         }
     }
@@ -592,6 +661,14 @@ export class Player extends EventEmitter implements IPlaying, ICMCD {
      */
     get videoPerSecond(): number {
         return this._source?.videoPerSecond || 0;
+    }
+
+    /**
+     * @override
+     * {@inheritDoc IPlaying.droppedFramePerSecond}
+     */
+    get droppedFramePerSecond(): number {
+        return this._droppedFramePerSecond.exact();
     }
 
     /**
@@ -652,11 +729,13 @@ export class Player extends EventEmitter implements IPlaying, ICMCD {
     }
 
     /**
-     * @override
-     * {@inheritDoc IPlaying.passthroughCMAF}
+     * Source is CMAF and passthrough it to MSE, it's a debugging mode
+     * activable when you set {@link Connect.Params | Connect.Params.mediaExt} to 'cmaf',
+     * or when the endPoint URL gives this extension (in its path or with `?ext=cmaf`).
+     * Undefined while no source is created.
      */
     get passthroughCMAF(): boolean | undefined {
-        return this._passthroughCMAF;
+        return this._source?.passthroughCMAF;
     }
 
     /**
@@ -688,27 +767,22 @@ export class Player extends EventEmitter implements IPlaying, ICMCD {
     private _bufferLimitHigh: number;
     private _bufferLimitHighAuto?: AdaptiveRetry;
     private _bufferMeasure: BufferMeasure = new BufferMeasure();
-    private _rateChangeBuffer: number = 0;
-    private _rateChangeImpact: number = 0;
+    private _bufferMinMiddle: number = 0;
     private _bufferLimitMiddle: number;
     private _bufferState: BufferState;
     private _controller: AbortController;
     private _buffering: boolean;
-    private _maximumResolution?: Media.Resolution;
+    private _maximumResolution?: Media.Resolution | null;
     private _paused: boolean;
+    private _starting: number = Number.MIN_VALUE;
     private _mediaKeysEngine?: MediaKeysEngine;
     private _mediaKeysStopping?: Promise<unknown>;
     private _playbackSpeed: ByteRate;
     private _playbackPrevTime?: number;
-    private _passthroughCMAF?: boolean;
     private _previousBufferAmount: number;
     private _stallCount: number = 0;
-    private _freezeTimer?: NodeJS.Timeout;
-    private _freezePrevTime?: number;
-    private _freezeTicks: number = 0;
-    private _rateSettleUntil: number = 0;
-    private _freezeRecoverUntil: number = 0;
-    private _freezeCount: number = 0;
+    private _droppedVideoFrames: number = 0;
+    private _droppedFramePerSecond: ByteRate = new ByteRate(Media.MAX_GOP_DURATION); // Average over GOP
 
     /**
      * Constructs a new Player instance to render on the {@link HTMLVideoElement} passed in first argument,
@@ -718,13 +792,13 @@ export class Player extends EventEmitter implements IPlaying, ICMCD {
      *
      * @param video HTMLVideoElement object to render the video
      * @param SourceClass Optional Source logic to use, by default it uses {@link HTTPAdaptiveSource}
-     * unless {@link Connect.Params.endPoint} begin with ws:// see {@link Player.start}
+     * unless {@link Connect.Params | Connect.Params.endPoint} begin with ws:// see {@link Player.start}
      * @example
      * // Default build
      * const player = new Player(video);
      *
      * // Build with custom source implementation
-     * const player = new Player(MySource);
+     * const player = new Player(video, MySource);
      */
     constructor(
         video: HTMLVideoElement,
@@ -735,12 +809,13 @@ export class Player extends EventEmitter implements IPlaying, ICMCD {
         this._paused = false;
         this._buffering = false;
         this._metadata = new Metadata();
-        this._playbackSpeed = new ByteRate();
+        // Average over 500ms to cover multiple timeupdate samples while keeping playbackSpeed responsive.
+        this._playbackSpeed = new ByteRate(500);
         this._bufferLimitMiddle = 0;
         this._bufferLimitLow = BUFFER_LIMIT_LOW;
         this._bufferLimitHigh = BUFFER_LIMIT_HIGH;
         this.bufferLimitHigh = undefined; // init automatic mode
-        // Set buffer as OK at the beginning when not playing to ignore congestion network algo
+        // No buffer state while not playing, to ignore congestion network algo
         this._bufferState = BufferState.NONE;
         this._controller = new AbortController();
         this._previousBufferAmount = 0;
@@ -748,13 +823,19 @@ export class Player extends EventEmitter implements IPlaying, ICMCD {
 
     /**
      * Moves the playback head as close as possible to the live point,
-     * while respecting the configured {@link bufferLimitLow} and {@link bufferLimitHigh} buffer thresholds.
+     * while keeping the buffer between the configured {@link bufferLimitLow} and {@link bufferLimitMiddle} thresholds.
      * @param reason add a log reason to display to explain this goLive call
      */
     goLive(reason?: string) {
-        // Go to the middle buffer position to avoid MBR change, and in a valid range superior or equals to startTime
+        if (!this.running) {
+            throw Error('Cannot goLive on stopped player');
+        }
         const prevCurrentTime = this._video.currentTime;
-        const currentTime = (this._video.currentTime = Math.max(this.startTime, this.endTime - this._bufferLimitMiddle / 1000));
+        const currentTime = (this._video.currentTime = this.liveTarget);
+        if (prevCurrentTime !== currentTime) {
+            // After the seek, give the value
+            this._playbackPrevTime = currentTime;
+        }
         reason = reason ? ' ' + reason.trim() : '';
         this.log(
             `goLive${reason} from ${prevCurrentTime.toFixed(3)}s to ${currentTime.toFixed(3)}s (${currentTime >= prevCurrentTime ? '+' : ''}${(currentTime - prevCurrentTime).toFixed(3)}s)`
@@ -764,12 +845,12 @@ export class Player extends EventEmitter implements IPlaying, ICMCD {
     /**
      * Starts playing the stream
      *
-     * If a MediaKeys engine is already running, it means that the previous playback has not been properly released,
-     * so the player stops and reports a {@link PlayerError} error to avoid unexpected behavior.
+     * If the MediaKeys of a previous playback are still being released, the start waits for that release.
      *
      * @param params Connection parameters {@link Connect.Params}
      * @param idleTimeout  idle timeout, default value is around 14s. It sets the timeout error in the absence of
-     * connection activity or data fetching, you can tune it to implement your reliable and consistent fallback mechanism.
+     * connection activity, data fetching or playback progress, you can tune it to implement your reliable and consistent
+     * fallback mechanism.
      * @example
      * player.start({
      *    endPoint: <endPoint>
@@ -795,6 +876,11 @@ export class Player extends EventEmitter implements IPlaying, ICMCD {
             return;
         }
 
+        if (this._bufferLimitHighAuto) {
+            // Reset the automatically learned buffer window for the new stream.
+            this._setBufferLimitHigh(this._bufferLimitLow + BUFFER_LIMIT_HIGH - BUFFER_LIMIT_LOW);
+        }
+
         // stop player on window unload, to avoid issue with iFrame refresh!
         window.addEventListener('beforeunload', () => this.stop(), this._controller);
 
@@ -806,13 +892,6 @@ export class Player extends EventEmitter implements IPlaying, ICMCD {
         this.log('buffering...').info();
         this._buffering = true;
         this._video.pause();
-
-        // process params
-        this._passthroughCMAF = Util.trimStart(params.mediaExt?.toLowerCase() ?? '', '.') === 'cmaf';
-        if (this._passthroughCMAF) {
-            // Rename it to mp4, cmaf is usefull only to debug reason for bypassing a CMAF source
-            params.mediaExt = 'mp4';
-        }
 
         // Create media source
         this._mediaSource = this._newMediaSource();
@@ -868,6 +947,15 @@ export class Player extends EventEmitter implements IPlaying, ICMCD {
                 // Start the MediaKeys engine if metadata contains contentProtection and MediaKeysEngine parameters are provided
                 if (metadata.contentProtection.size > 0) {
                     if (params.contentProtection) {
+                        if (!this._mediaKeysEngine && this._video.mediaKeys) {
+                            // a previous release that timed out is still running
+                            this.stop({
+                                type: 'MediaKeysEngineError',
+                                name: 'MediaKeys issue',
+                                detail: 'MediaKeys of the previous playback not released yet from the video element'
+                            });
+                            return;
+                        }
                         if (!this._mediaKeysEngine) {
                             this._mediaKeysEngine = new MediaKeysEngine(this._video);
                             this._mediaKeysEngine.onMediaKeys = () => {
@@ -895,6 +983,9 @@ export class Player extends EventEmitter implements IPlaying, ICMCD {
                 this.onAudio(trackId, sample);
             };
             this._source.onVideo = (trackId: number, sample: Media.Sample) => {
+                if (sample.isKeyFrame) {
+                    this._droppedFramePerSecond.clip();
+                }
                 this._playback?.appendVideo(this._metadata, trackId, sample);
                 this.onVideo(trackId, sample);
             };
@@ -927,8 +1018,29 @@ export class Player extends EventEmitter implements IPlaying, ICMCD {
                 }
             };
             this._playback.onClose = error => this.stop(error);
-            this._bufferMeasure.starting = true;
             this.onStart();
+        };
+
+        const onStall = () => {
+            if (!this._timeout || this._buffering) {
+                // stopped or already in buffering phase
+                return;
+            }
+            // STALL
+            ++this._stallCount;
+            // enter in a buffering phase!
+            this.log('buffering...').info();
+            this._buffering = true;
+            // W3C specification says that the player has been stopped to wait data
+            // In such case few browsers "Pause" player when waiting data and so
+            // require an explicit play => see _tryToPlay
+            this._video.pause();
+            /// start data timeout
+            clearTimeout(this._timeout.id);
+            this._timeout.id = setTimeout(() => this.stop({ type: 'PlayerError', name: 'Data timeout' }), this._timeout.value);
+            /// wait data
+            this._setBufferState(BufferState.LOW); // Force buffer to LOW
+            this.onStall();
         };
 
         // Video events
@@ -937,42 +1049,75 @@ export class Player extends EventEmitter implements IPlaying, ICMCD {
                 // stopped!
                 return;
             }
-            // fix possible hole on waiting
-            this._playback?.flush(true);
-            // onWaiting happens on each video.currentTime assignation, on other words on each seeking operation like goLive()
-            // So check  buffer to be sure we are really waiting some data
-            if (this.bufferAmount > this._bufferLimitLow) {
+            if (this._paused) {
+                // Let playback resume handle any remaining lack of data after an intentional pause.
                 return;
             }
-            // STALL !
-            ++this._stallCount;
-            /// start data timeout
-            clearTimeout(this._timeout.id);
-            this._timeout.id = setTimeout(() => this.stop({ type: 'PlayerError', name: 'Data timeout' }), this._timeout.value);
-            // wait data
-            this.log('buffering...').info();
-            this._buffering = true;
-            this._setBufferState(BufferState.LOW); // Force buffer to LOW
-            this._video.pause();
-            this.onStall();
-            // W3C specification says that the player has been stopped to wait data
-            // In such case few browsers "Pause" player when waiting data and so
-            // require an explicit play => see _onProgress
+
+            // Reset playback measurements and keep a watchdog active until playback resumes.
+            this._waitStarting();
+
+            if (this._video.seeking) {
+                // Wait for the seek to complete without treating it as a regular stall.
+                return;
+            }
+
+            // Need of data!
+
+            // Fix possible hole on waiting, in first to repair bufferAmount if need!
+            this._playback?.flush(true);
+
+            if (this.bufferAmount > this.bufferLimitLow) {
+                // We have data BUT is missing data ?!
+                if (this._video.buffered.length > 1) {
+                    // Buffer hole detected => 'error' log because it should not really happen
+                    // even for B-Frame where we resolve it in a resonnable short time.
+                    this.log(`There is an audio or video hole (B-Frame?), waiting hole recovering`).error();
+                } else {
+                    // No buffer hole => Device requires a minimum of buffer to get smooth playback
+                    const bufferMinMiddle = this.bufferAmount + BUFFER_AUTO_MEASURE_MARGIN;
+                    if (this._bufferLimitHighAuto) {
+                        if (this._bufferMinMiddle < bufferMinMiddle) {
+                            this._bufferMinMiddle = bufferMinMiddle;
+                            this.log(
+                                `The device requires at least ${this._bufferMinMiddle}ms of buffered media for smooth playback`
+                            ).warn();
+                        }
+                        this._adjustBufferLimitHigh(true);
+                    } else if (this._bufferLimitMiddle < bufferMinMiddle) {
+                        this.log(
+                            `The configured target buffer is too low for smooth playback; this device requires at least ${bufferMinMiddle}ms`
+                        ).error();
+                    }
+                }
+                return;
+            }
+
+            onStall();
         };
         const onCanPlay = () => {
-            // stop timer "waiting data" when canPlay to support intentional pause,
-            // /!\ Don't use onCanPlayThrough not called at all on Safari/iOS
-            clearTimeout(this._timeout?.id);
+            // /!\ Don't use onCanPlayThrough, not called at all on Safari/iOS
             // try to play again after a waiting data!
             this._tryToPlay();
         };
         const onPlaying = () => {
-            // stop timer "waiting data" when onPlaying
-            clearTimeout(this._timeout?.id);
+            if (this._buffering) {
+                // Keep the data timeout active while buffering.
+                return;
+            }
+            if (this._starting) {
+                // Keep a watchdog active until timeupdate confirms that playback is progressing.
+                this._waitStarting(true);
+            } else {
+                // Playback is already progressing; no watchdog is needed.
+                clearTimeout(this._timeout?.id);
+            }
         };
         const onSeeking = () => {
+            // recompute playback speed on seeking to avoid wrong value
             this._playbackPrevTime = undefined;
-            this._freezePrevTime = undefined;
+            // A seek interrupts the interval used to compensate playback-rate drift.
+            this._bufferMeasure.lastTime = 0;
         };
         const onSeeked = () => {
             if (!this.reliable && this.bufferAmount > this.bufferLimitHigh) {
@@ -981,11 +1126,38 @@ export class Player extends EventEmitter implements IPlaying, ICMCD {
                 return;
             }
             this.log(`Playback seek to ${this.currentTime}s (${(this.currentTime - this.endTime).toFixed(3)} from end)`).info();
+            // Looks if we were on a stall
+            if (this._video.readyState < HTMLMediaElement.HAVE_FUTURE_DATA) {
+                onWaiting();
+            }
         };
         const onPause = () => {
             this.log('Playback paused')[this._paused ? 'info' : 'warn']();
         };
-        const onTimeUpdate = this._onTimeUpdate.bind(this);
+        const onTimeUpdate = () => {
+            // Compute playbackSpeed on timeupdate to get accurate measurement
+            const playbackSpeed = this._computePlaybackSpeed();
+            // Detect starting phase to avoid wrong buffer measure
+            // Not compute during buffering phase to avoid a double starting-phase transition: now + buffering => starting-phase
+            if (!this._paused && !this._buffering && this._starting && playbackSpeed) {
+                // When playbackSpeed started OR buffer exceed high limit,
+                // check if playbackSpeed is increasing to detect the end of starting phase
+                if (playbackSpeed < this.playbackRate && (playbackSpeed > this._starting || this._playbackSpeed.increasing)) {
+                    // playback starting
+                    this._starting = playbackSpeed;
+                } else {
+                    // stop starting phase =>
+                    // playbackRate reached OR playbackSpeed decreasing
+                    this._starting = 0;
+                    clearTimeout(this._timeout?.id);
+                    this.log(
+                        `Starting phase ended at x${playbackSpeed.toFixed(2)} speed (bufferAmount=${this.bufferAmount}ms)`
+                    ).info();
+                    this.onBufferChange();
+                }
+            }
+            this._onPlayerProgress();
+        };
 
         this._video.addEventListener('waiting', onWaiting);
         this._video.addEventListener('canplay', onCanPlay);
@@ -994,9 +1166,6 @@ export class Player extends EventEmitter implements IPlaying, ICMCD {
         this._video.addEventListener('seeked', onSeeked);
         this._video.addEventListener('pause', onPause);
         this._video.addEventListener('timeupdate', onTimeUpdate);
-
-        // Independent timer to catch silent freezes even when 'timeupdate' stops firing
-        this._freezeTimer = setInterval(() => this._checkFreeze(), FREEZE_CHECK_MS);
 
         this._controller.signal.addEventListener(
             'abort',
@@ -1008,8 +1177,6 @@ export class Player extends EventEmitter implements IPlaying, ICMCD {
                 this._video.removeEventListener('seeked', onSeeked);
                 this._video.removeEventListener('pause', onPause);
                 this._video.removeEventListener('timeupdate', onTimeUpdate);
-                clearInterval(this._freezeTimer);
-                this._freezeTimer = undefined;
             },
             { once: true }
         );
@@ -1091,10 +1258,13 @@ export class Player extends EventEmitter implements IPlaying, ICMCD {
             const mediaKeysEngine = this._mediaKeysEngine;
             mediaKeysEngine.onMediaKeys = Util.EMPTY_FUNCTION;
             mediaKeysEngine.onError = Util.EMPTY_FUNCTION;
-            const stopping = mediaKeysEngine.stop();
+            // a failed release must not hold every later start()
+            const stopping = mediaKeysEngine
+                .stop()
+                .catch(error => this.log('MediaKeys not released, the next DRM playback can fail until they are', error).warn());
             this._mediaKeysStopping = stopping;
             stopping.then(() => {
-                // Reset mediaKeysEngine only when the MediaKeys have been released
+                // Reset mediaKeysEngine once the release ended, released or not
                 if (this._mediaKeysEngine === mediaKeysEngine) {
                     this._mediaKeysEngine = undefined;
                     this.onMediaKeys();
@@ -1106,9 +1276,11 @@ export class Player extends EventEmitter implements IPlaying, ICMCD {
         }
 
         // Reset values
+        this._bufferMinMiddle = 0;
+        this._droppedVideoFrames = 0;
+        this._droppedFramePerSecond.clear();
         this._bufferLimitHighAuto?.reset();
         this._bufferMeasure = new BufferMeasure();
-        this._passthroughCMAF = undefined;
         this._buffering = false;
         this._paused = false;
         this._source = undefined;
@@ -1118,13 +1290,7 @@ export class Player extends EventEmitter implements IPlaying, ICMCD {
         this._playbackSpeed.clear();
         this._playbackPrevTime = undefined;
         this._stallCount = 0;
-        this._freezePrevTime = undefined;
-        this._freezeTicks = 0;
-        this._rateSettleUntil = 0;
-        this._freezeRecoverUntil = 0;
-        this._freezeCount = 0;
-        this._rateChangeBuffer = 0;
-        this._rateChangeImpact = 0;
+        this._starting = Number.MIN_VALUE;
         this._previousBufferAmount = 0;
         // Set buffer as NONE at the beginning when not playing to ignore congestion network algo
         this._bufferState = BufferState.NONE;
@@ -1170,113 +1336,63 @@ export class Player extends EventEmitter implements IPlaying, ICMCD {
     }
 
     /**
-     * Adjust playback rate according to buffer state to avoid buffer overrun or underrun
+     * Adjust playback rate according to the buffer state to avoid buffer overrun or underrun.
      *
-     * The rate is held at a fixed level and changed only on a buffer-state transition, not ramped
-     * continuously: some decoders (Safari, PlayReady) briefly hiccup on every `playbackRate` change,
-     * so changing it rarely avoids causing the very stalls this is meant to prevent.
+     * Playback rate is set to `maxRate` when the buffer is high, `minRate` when it is low, and 100% otherwise.
+     * Set `maxRate` to 100 or less to disable the increase, or `minRate` to 100 or more to disable the decrease.
      *
-     * Disabling increase can be useful with hardware decoding issues but note that this affects the ability of the player to catch up the live point after a congestion.
-     * Be careful when disabling decrease because it can increase the risk of stall when the network condition worsen.
+     * Disabling the increase can be useful with hardware decoding issues, but affects the player's ability to catch up
+     * to the live point after congestion. Disabling the decrease can increase the risk of stalls when network conditions
+     * worsen.
      *
-     * Note: Intended to be called from {@link onBufferChange}
+     * Note: Intended to be called from {@link onBufferChange}.
      *
-     * @param minRate minimum playback rate in percentage, default to 84 (0.84x), disable decrease by setting it to 100 or more
-     * @param maxRate maximum playback rate in percentage, default to 116 (1.16x), disable increase by setting it to 100 or less
+     * @param minRate playback rate percentage applied when the buffer is low; defaults to 90 (0.9x)
+     * @param maxRate playback rate percentage applied when the buffer is high; defaults to 110 (1.1x)
      */
     adjustPlaybackRate(minRate = PLAYBACK_RATE_MIN, maxRate = PLAYBACK_RATE_MAX) {
         let rate = 1;
-        if (this.bufferState === BufferState.HIGH && maxRate > 100 && Util.time() >= this._freezeRecoverUntil) {
-            rate = maxRate / 100;
-        } else if (this.bufferState === BufferState.LOW && minRate < 100) {
-            rate = minRate / 100;
-        }
-        this._setRate(rate);
-    }
-
-    private _setRate(rate: number) {
-        rate = Math.round(rate * 100) / 100;
-        // Assigning video.playbackRate is not always effective, the browser can decide to ignore it
-        if (Math.abs(this._video.playbackRate - rate) < 0.001) {
-            return;
-        }
-        this._video.playbackRate = rate;
-        // Open the observation window on the hiccup this change is about to cause: the freeze detector must
-        // not count it, and how much buffer it adds is what {@link _setBufferLimitHigh} has to stay clear of
-        this._rateSettleUntil = Util.time() + RATE_SETTLE_MS;
-        this._rateChangeBuffer = this.bufferAmount;
-        this.log(`Adapt playback rate to ${rate}`).info();
-    }
-
-    private _checkFreeze() {
-        const now = Util.time();
-        if (!this.running || this._paused || this._buffering || now < this._rateSettleUntil) {
-            this._freezePrevTime = this._buffering ? undefined : this.currentTime;
-            this._freezeTicks = 0;
-            return;
-        }
-        const time = this.currentTime;
-        const prevTime = this._freezePrevTime;
-        this._freezePrevTime = time;
-        if (prevTime == null) {
-            return;
-        }
-        if ((time - prevTime) * 1000 >= FREEZE_CHECK_MS * FREEZE_RATIO) {
-            this._freezeTicks = 0;
-            return;
-        }
-        // Use === so one contiguous freeze fires onFreeze/recovery exactly once
-        if (++this._freezeTicks === FREEZE_CONFIRM_TICKS) {
-            ++this._freezeCount;
-            this._freezeRecoverUntil = now + FREEZE_RECOVER_MS;
-            this._setRate(1);
-            if (this._bufferLimitHighAuto) {
-                // A freeze can happen even with a buffer that looks fine, force the auto-buffer to grow too
-                this._adjustBufferLimitHigh(true);
+        if (this.bufferState === BufferState.HIGH) {
+            if (maxRate > 100) {
+                rate = maxRate / 100;
             }
-            this.onFreeze(this.bufferAmount);
+        } else if (this.bufferState === BufferState.LOW) {
+            if (minRate < 100) {
+                rate = minRate / 100;
+            }
         }
+        this.playbackRate = rate;
     }
 
     private _setBufferLimitHigh(value: number) {
         value = Math.round(value);
         this._bufferLimitLow = Math.min(value, this._bufferLimitLow);
         if (this._bufferLimitHighAuto) {
-            value = Math.max(this._bufferLimitLow + this._bufferMinWindow, value);
+            value = Math.max(this._bufferLimitLow + BUFFER_AUTO_MIN_WINDOW, value);
         }
         this._bufferLimitHigh = value;
         this._bufferLimitMiddle = Math.max(0, this._bufferLimitLow + Math.round((value - this._bufferLimitLow) / 2));
     }
 
-    /**
-     * Narrowest [low, high] window the automatic mode may use.
-     *
-     * A rate change makes the decoder hiccup, which inflates the buffer by {@link _rateChangeImpact}. The
-     * middle threshold sits halfway, so a window narrower than twice that impact lets a rate change push the
-     * buffer from middle back over high on its own, and every correction then triggers the opposite one.
-     */
-    private get _bufferMinWindow(): number {
-        return Math.max(BUFFER_AUTO_MIN_WINDOW, 2 * this._rateChangeImpact);
-    }
-
-    private _adjustBufferLimitHigh(forceIncrease = false) {
-        let highLimit = Math.round(this._bufferLimitLow + this._bufferMeasure.lowHighRange);
+    private _adjustBufferLimitHigh(shouldIncrease = false) {
+        const bufferWindow = Math.max(BUFFER_AUTO_MIN_WINDOW, this._bufferMeasure.lowHighRange + BUFFER_AUTO_MEASURE_MARGIN);
+        let highLimit = Math.round(this._bufferLimitLow + bufferWindow);
 
         if (highLimit > this._bufferLimitHigh) {
             // Buffer augmentation
             // amortize to avoid too much variation
             highLimit = Math.min(highLimit, this._bufferLimitHigh * 2);
-        } else if (forceIncrease) {
-            // congestion => force an increasement
-            highLimit = this._bufferLimitHigh * 1.5;
-        } else if (highLimit < this._bufferLimitHigh) {
-            // amortize the diminution
-            highLimit = Math.max(
-                // 50% amortization to target new value
-                Math.floor(this._bufferLimitHigh - (this._bufferLimitHigh - highLimit) / 2),
-                // minumum acceptable relative to low buffer
-                this._bufferLimitLow + this._bufferMinWindow
-            );
+        } else {
+            // Buffer diminution
+            if (highLimit < this._bufferLimitHigh) {
+                // amortize the diminution: 50% to target new value
+                highLimit = Math.floor(this._bufferLimitHigh - (this._bufferLimitHigh - highLimit) / 2);
+            }
+        }
+
+        if (this._bufferMinMiddle) {
+            // Check bufferMinMiddle constraint
+            highLimit = Math.max(2 * (this._bufferMinMiddle - this._bufferLimitLow) + this._bufferLimitLow, highLimit);
         }
 
         if (highLimit === this._bufferLimitHigh) {
@@ -1288,24 +1404,30 @@ export class Player extends EventEmitter implements IPlaying, ICMCD {
             this.log(`Increase bufferLimitHigh from ${this._bufferLimitHigh} to ${highLimit}ms`).info();
             this._bufferLimitHighAuto?.fail();
         } else {
+            if (shouldIncrease) {
+                // A buffer boundary was crossed, so the current window may need to be realigned.
+                // Any increase justified by the measurements would have been applied above.
+                // Wait for the observation window to complete before considering a decrease.
+                return;
+            }
             this.log(`Decrease bufferLimitHigh from ${this._bufferLimitHigh} to ${highLimit}ms`).info();
         }
         this._setBufferLimitHigh(highLimit);
     }
 
     private _setBufferState(state: BufferState) {
+        // check if we have a difference
         const oldState = this._bufferState;
         if (oldState === state) {
             return;
         }
         this._bufferState = state;
-        if (this._bufferLimitHighAuto && state === BufferState.LOW) {
-            this._adjustBufferLimitHigh(true);
-        }
         this.onBufferState(oldState);
-        // A state transition must always be able to re-evaluate the rate, even if bufferAmount
-        // happens to settle within BUFFER_CHANGE_STEP of its last onBufferChange right after transitioning
-        this.onBufferChange();
+        if (!this._starting) {
+            // A state transition must always be able to re-evaluate the rate, even if bufferAmount
+            // happens to settle within BUFFER_CHANGE_STEP of its last onBufferChange right after transitioning
+            this.onBufferChange();
+        }
     }
 
     private _newMediaSource(): MediaSource | undefined {
@@ -1318,7 +1440,10 @@ export class Player extends EventEmitter implements IPlaying, ICMCD {
             return new MS();
         }
         if (ManagedMediaSource) {
-            // Now try with ManagedMediaSource =>
+            // Now try with ManagedMediaSource - Safari =>
+            // disable pitch to prevent the [WebKit bug 163433](https://bugs.webkit.org/show_bug.cgi?id=163433)
+            this._video.preservesPitch = false;
+            // disable remote playback what can interact with our playback control
             this._video.disableRemotePlayback = true;
             this.log('new ManagedMediaSource').info();
             return new ManagedMediaSource();
@@ -1326,8 +1451,12 @@ export class Player extends EventEmitter implements IPlaying, ICMCD {
     }
 
     private async _tryToPlay() {
+        if (this._paused || this._buffering) {
+            return;
+        }
         try {
-            if (!this._paused && !this._buffering && this._video.paused) {
+            if (this._video.paused) {
+                this._waitStarting(true);
                 await this._video.play();
             }
         } catch (err) {
@@ -1348,14 +1477,62 @@ export class Player extends EventEmitter implements IPlaying, ICMCD {
         }
     }
 
+    private _computePlaybackSpeed(): number {
+        if (this._video.seeking) {
+            // recompute playback speed on seeking
+            this._playbackPrevTime = undefined;
+        } else {
+            const currentTime = this._video.currentTime;
+            if (this._playbackPrevTime != null && currentTime > this._playbackPrevTime) {
+                this._playbackSpeed.addBytes((currentTime - this._playbackPrevTime) * 100);
+            }
+            this._playbackPrevTime = currentTime;
+        }
+        return this._playbackSpeed.value() / 100;
+    }
+
+    private _waitStarting(rearm: boolean = false) {
+        if (!this._timeout) {
+            return;
+        }
+        // always lock playback rate to 1 on starting phase
+        this.playbackRate = 1;
+        if (!this._starting) {
+            // reset starting phase
+            this._starting = Number.MIN_VALUE;
+            // Don't compensate playback-rate drift across a phase where progress is uncertain.
+            this._bufferMeasure.lastTime = 0;
+            // clean playback speed to measure only the progress of this starting phase
+            this._playbackSpeed.clear();
+            // mandatory when clear to align accurate measure
+            this._playbackPrevTime = undefined;
+            rearm = true;
+            if (!this._paused) {
+                this.log('starting...').info();
+            }
+        }
+        if (rearm && !this._paused && !this._buffering) {
+            clearTimeout(this._timeout.id);
+            this._timeout.id = setTimeout(
+                () => this.stop({ type: 'PlayerError', name: 'Playback timeout' }),
+                this._timeout.value
+            );
+        }
+    }
+
     private _onPlaybackProgress() {
         if (!this._playback) {
             return;
         }
-        // Fill hole if we are on the related playback position
+        // New media was appended; repair a potential hole at the current playback position.
         if (this._video.readyState < HTMLMediaElement.HAVE_ENOUGH_DATA) {
-            // fix hole!
             this._playback.flush(true);
+        }
+
+        // We are receiving data, check and control playback speed
+        if (!this._starting && this.bufferAmount && !this.playbackSpeed) {
+            // no playback speed => reset starting phase to avoid wrong measure
+            this._waitStarting();
         }
 
         if (this._buffering) {
@@ -1363,10 +1540,18 @@ export class Player extends EventEmitter implements IPlaying, ICMCD {
                 // On start or after a stall => buffering until bufferLimitMiddle
                 return;
             }
+            this.log(`Buffering phase ended at ${this.bufferAmount}ms`).info();
             this._buffering = false;
+            // Data reception has recovered.
+            clearTimeout(this._timeout?.id);
+            // Replace the data/start timeout with a playback watchdog.
+            this._waitStarting(true);
             // Already reset to OK, what is important on starting to not stay on NONE indefinitely
             // Not considerate the HIGH state, because can change after the goLive
             this._setBufferState(BufferState.OK);
+            if (!this.running) {
+                return;
+            }
             // Compute buffer amount manually without using this.bufferAmount to detect a big jump after
             // a timeline remove, indeed we cannot see this jump with this.bufferAmount since startTime becomes superior to currentTime
             if (this.currentTime && !this.reliable && (this.endTime - this.currentTime) * 1000 > this.bufferLimitHigh) {
@@ -1375,39 +1560,59 @@ export class Player extends EventEmitter implements IPlaying, ICMCD {
             }
         }
 
-        // fix currentPosition if inferior to startTime!
-        if (this.currentTime < this.startTime) {
-            this.goLive(this.currentTime ? 'repairing' : 'starting');
+        // Keep playback within the current media timeline without replaying buffered media.
+        const currentTime = this.currentTime;
+        const startTime = this.startTime;
+        const endTime = this.endTime;
+        if (currentTime < startTime) {
+            this.goLive(currentTime ? 'repairing' : 'starting');
+        } else if (currentTime > endTime) {
+            this.log(
+                `Playback position ${currentTime.toFixed(3)}s is beyond media end ${endTime.toFixed(3)}s; clamping to the end`
+            ).warn();
+            this._video.currentTime = this._playbackPrevTime = endTime;
         }
 
-        this._onTimeUpdate();
+        this._onPlayerProgress();
     }
 
-    private _onTimeUpdate() {
+    private _onPlayerProgress() {
         if (!this._playback || !this._source) {
             // 'timeupdate' event can happen BEFORE source ready, wait a real information coming from source
             // Fix a false high value for playbackSpeed
             return;
         }
+
+        // Remove obsolete buffer if need
         const currentTime = this.currentTime;
-        if (this._playbackPrevTime != null) {
-            this._playbackSpeed.addBytes((currentTime - this._playbackPrevTime) * 100);
+        if (currentTime > this._playback.startTime + PAST_BUFFER) {
+            this._playback.startTime = currentTime - PAST_BUFFER;
         }
-        this._playbackPrevTime = currentTime;
 
         if (this._bufferState === BufferState.NONE && this._buffering) {
             // Wait end of the first buffering before to update buffer state!
             return;
         }
 
-        // Remove obsolete buffer if need
-        if (currentTime > this._playback.startTime + PAST_BUFFER) {
-            this._playback.startTime = currentTime - PAST_BUFFER;
-        }
-
+        // Measure buffer amount
         const bufferAmount = this.bufferAmount;
 
-        this._bufferMeasure.set(bufferAmount, this.playbackRate);
+        if (!this._paused && !this._starting && this._bufferLimitHighAuto) {
+            this._bufferMeasure.set(bufferAmount, this.playbackRate);
+            if (bufferAmount <= this._bufferLimitLow || bufferAmount > this._bufferLimitHigh) {
+                // React immediately when the configured window is exceeded.
+                this._adjustBufferLimitHigh(true);
+            } else if (this._bufferLimitHighAuto.try()) {
+                // Increase dynamically the bufferLimitHigh according to the bufferMeasure
+                this._adjustBufferLimitHigh();
+
+                if (this._bufferLimitHighAuto.success) {
+                    // decrease try period if all is ok
+                    this._bufferLimitHighAuto.decrease(this._bufferMeasure.lowHighDuration);
+                }
+                this._bufferMeasure = new BufferMeasure();
+            }
+        }
 
         // Playing progress => check buffering!
         if (bufferAmount > this._bufferLimitLow) {
@@ -1430,32 +1635,24 @@ export class Player extends EventEmitter implements IPlaying, ICMCD {
                 }
             }
         } else {
+            // LOW
             this._setBufferState(BufferState.LOW);
-        }
-
-        // How much buffer the hiccup of the last rate change has added, the window must stay wider than this
-        if (Util.time() < this._rateSettleUntil && bufferAmount - this._rateChangeBuffer > this._rateChangeImpact) {
-            this._rateChangeImpact = bufferAmount - this._rateChangeBuffer;
-            this.log(`Playback rate change impacts the buffer of ${this._rateChangeImpact}ms`).info();
-            // re-apply the widened minimum to the current limits
-            this._setBufferLimitHigh(this._bufferLimitHigh);
-        }
-
-        // Automatic max buffer?
-        if (this._bufferLimitHighAuto?.try()) {
-            // Try to optimize automatically the buffer for low latency
-            this._adjustBufferLimitHigh();
-            if (this._bufferLimitHighAuto.success) {
-                // decrease try period if all is ok
-                this._bufferLimitHighAuto.decrease(this._bufferMeasure.lowHighDuration);
-            }
-            this._bufferMeasure = new BufferMeasure();
         }
 
         // Buffer change detection
         if (this.running && Math.abs(this._previousBufferAmount - bufferAmount) >= BUFFER_CHANGE_STEP) {
             this._previousBufferAmount = bufferAmount;
-            this.onBufferChange();
+
+            // also compute dropped frames per second
+            const quality = this._video.getVideoPlaybackQuality();
+            const dropped = quality.droppedVideoFrames - this._droppedVideoFrames;
+            this._droppedVideoFrames = quality.droppedVideoFrames;
+            if (dropped) {
+                this._droppedFramePerSecond.addBytes(dropped);
+            }
+            if (!this._starting) {
+                this.onBufferChange();
+            }
         }
     }
 }

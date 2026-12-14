@@ -51,7 +51,7 @@ export class MediaPlayback extends Loggable {
     }
 
     /**
-     * Fired when the renderer makes progress in time.
+     * Fired when the buffered end time advances.
      * @event
      */
     onProgress() {}
@@ -96,7 +96,7 @@ export class MediaPlayback extends Loggable {
     }
 
     get endTime(): number {
-        // Start time is the last common sync time between the tracks
+        // End time is the last common sync time between the tracks
         // Considerate also case where a track is disabled
         if (this._audioBuffer) {
             if (this._videoBuffer) {
@@ -157,7 +157,7 @@ export class MediaPlayback extends Loggable {
     }
 
     appendAudio(metadata: Metadata, trackId: number, sample: Media.Sample) {
-        this.log('AUDIO', trackId, Util.stringify(sample, { noBin: true })).debug();
+        this.log('AUDIO', trackId, sample).debug();
         if (this._audioBuffer) {
             this._audioBuffer.append(metadata, trackId, sample);
         } else {
@@ -166,7 +166,7 @@ export class MediaPlayback extends Loggable {
     }
 
     appendVideo(metadata: Metadata, trackId: number, sample: Media.Sample) {
-        this.log('VIDEO', trackId, Util.stringify(sample, { noBin: true })).debug();
+        this.log('VIDEO', trackId, sample).debug();
         if (this._videoBuffer) {
             this._videoBuffer.append(metadata, trackId, sample);
         } else {
@@ -174,9 +174,9 @@ export class MediaPlayback extends Loggable {
         }
     }
 
-    flush(fixHole = false) {
-        this._audioBuffer?.flush(fixHole);
-        this._videoBuffer?.flush(fixHole);
+    flush(fixAudioHole = false) {
+        this._audioBuffer?.flush(fixAudioHole);
+        this._videoBuffer?.flush();
     }
 
     close(error?: MediaPlaybackError) {
@@ -189,7 +189,7 @@ export class MediaPlayback extends Loggable {
 
         if (this._audioBuffer) {
             this._audioBuffer.abort();
-            this._videoBuffer = undefined;
+            this._audioBuffer = undefined;
         }
         if (this._videoBuffer) {
             this._videoBuffer.abort();

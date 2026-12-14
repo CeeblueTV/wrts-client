@@ -5,5 +5,9 @@
  */
 export default {
     extends: ['@commitlint/config-conventional'],
-    ignores: [commit => /^[^\r\n]*\[skip ci\]/.test(commit)]
+    ignores: [commit => /^[^\r\n]*\[skip ci\]/.test(commit)],
+    rules: {
+        // GitHub appends " (#NN)" to squash-merge headers
+        'header-max-length': [2, 'always', process.env.CI === 'true' ? 110 : 100]
+    }
 };

@@ -29,6 +29,10 @@ const NAV_LINGER = 1400;
 /** Height (px) of the overview minimap band at the bottom of the canvas. */
 const OV_H = 16;
 const OV_GAP = 6;
+/** No-video fallback GOP (ms): group audio/data-only tracks into fixed media-time buckets, like the server. */
+const FALLBACK_GOP = 2000;
+/** Maximum canvas refresh rate. Timeline data does not need display-rate rendering. */
+const RENDER_INTERVAL = 1000 / 20;
 
 /** Time axis used to position sequences. */
 export type UITimelineAxis = 'media' | 'reception';
@@ -39,7 +43,8 @@ export type UITimelineAxis = 'media' | 'reception';
  * A video sequence is a GOP, delimited by keyframes. Audio/data sequences inherit the number of the
  * video sequence current at reception time, so they line up vertically under the matching video
  * sequence (GOP alignment is NOT assumed: an audio sequence can start/end past its video sequence).
- * When there is no video track, audio/data fall back to reception-gap grouping with their own counter.
+ * When there is no video track, audio/data fall back to fixed media-time buckets (a 2s fallback GOP,
+ * like the server) with their own counter.
  */
 type Sequence = {
     /** Sequence number (the current video sequence number, shared across tracks). */
@@ -64,8 +69,6 @@ type Row = {
     color: string;
     seqs: Sequence[];
     cur?: Sequence;
-    lastRecv: number;
-    avgDelta: number;
     seqCounter: number;
 };
 
@@ -99,9 +102,9 @@ export class UITimeline {
     static MAX_SEQUENCES = 5000;
 
     /**
-     * Event fired when {@link following} changes on its own (e.g. the user grabs the scrollbar, which
+     * Event fired when {@link UITimeline.following | following} changes on its own (e.g. the user grabs the scrollbar, which
      * pauses live-follow). Lets a host UI keep a play/pause button in sync.
-     * @param following the new {@link following} value
+     * @param following the new {@link UITimeline.following | following} value
      * @event
      */
     onFollowingChange(following: boolean) {}
@@ -233,8 +236,12 @@ export class UITimeline {
         // Listen on the window so a drag that ends outside the canvas still releases.
         root.addEventListener('mouseup', this._onUp);
 
-        const loop = () => {
-            this.render();
+        let lastRender = -RENDER_INTERVAL;
+        const loop = (now: number) => {
+            if (now - lastRender >= RENDER_INTERVAL) {
+                this.render();
+                lastRender = now;
+            }
             this._raf = root.requestAnimationFrame(loop);
         };
         this._raf = root.requestAnimationFrame(loop);
@@ -289,7 +296,7 @@ export class UITimeline {
         for (const { row, s } of all) {
             lines.push(
                 [
-                    row.type,
+                    Media.typeToString(row.type),
                     row.id,
                     s.n,
                     s.frames,
@@ -331,8 +338,6 @@ export class UITimeline {
                 type,
                 color: PALETTE[this._rows.size % PALETTE.length],
                 seqs: [],
-                lastRecv: 0,
-                avgDelta: 0,
                 seqCounter: 0
             };
             this._rows.set(track, row);
@@ -354,13 +359,10 @@ export class UITimeline {
             n = this._videoSeq < 0 ? 0 : this._videoSeq;
             boundary = !row.cur || row.cur.n !== n;
         } else {
-            // No video track to reference yet: detect sequences from reception gaps (each WebRTS
-            // sequence is a distinct request/burst), adapting the threshold to the track's cadence.
-            const dt = row.lastRecv ? now - row.lastRecv : 0;
-            boundary = !row.cur || (row.lastRecv > 0 && dt > Math.max(12, (row.avgDelta || 10) * 3));
-            if (!boundary && row.lastRecv) {
-                row.avgDelta = row.avgDelta ? row.avgDelta * 0.8 + dt * 0.2 : dt;
-            }
+            // No video track to reference: fall back to fixed media-time buckets (like the server's
+            // fallback GOP), so a steady audio/data-only cadence still groups into regular sequences
+            // instead of one sliver per sample.
+            boundary = !row.cur || Math.floor(sample.time / FALLBACK_GOP) !== Math.floor(row.cur.dtsStart / FALLBACK_GOP);
             n = boundary ? row.seqCounter++ : (row.cur as Sequence).n;
         }
 
@@ -386,11 +388,10 @@ export class UITimeline {
         s.bytes += sample.data ? sample.data.byteLength : 0;
         s.dtsEnd = sample.time + dur;
         s.recvEnd = now;
-        row.lastRecv = now;
         this._hasData = true;
     }
 
-    /** Draws the current state. Called every animation frame; cheap no-op while hidden. */
+    /** Draws the current state. Called by the throttled animation loop; cheap no-op while hidden. */
     render() {
         const canvas = this._canvas;
         if (canvas.offsetParent === null) {
@@ -772,7 +773,7 @@ export class UITimeline {
         const medSpan = s.dtsEnd - s.dtsStart;
         const recvSpan = s.recvEnd - s.recvStart;
         this._tip.innerHTML =
-            `<b>${r.type} #${r.id}</b> &middot; seq ${s.n}${s.key ? ' &middot; key' : ''}<br>` +
+            `<b>${Media.typeToString(r.type)} #${r.id}</b> &middot; seq ${s.n}${s.key ? ' &middot; key' : ''}<br>` +
             `frames ${s.frames} &middot; size ${(s.bytes / 1024).toFixed(1)} KiB<br>` +
             `DTS ${(s.dtsStart / 1000).toFixed(3)}&rarr;${(s.dtsEnd / 1000).toFixed(3)}s (${medSpan}ms)<br>` +
             `recv +${(s.recvStart - this._t0).toFixed(0)}&rarr;+${(s.recvEnd - this._t0).toFixed(0)}ms (${recvSpan.toFixed(0)}ms)`;

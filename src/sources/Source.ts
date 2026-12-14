@@ -9,7 +9,6 @@ import { CMCD, CMCDMode, ICMCD } from '../media/CMCD';
 import { Metadata } from '../media/Metadata';
 import { CMAFReader } from '../media/reader/CMAFReader';
 import { RTSReader } from '../media/reader/RTSReader';
-import { RTSReaderOld } from '../media/reader/RTSReaderOld';
 import { Reader, ReaderError } from '../media/reader/Reader';
 import { IPlaying } from './IPlaying';
 import { Connect, Util, EventEmitter, ByteRate, ILog, WebSocketReliableError, CML, PlayerStats } from '@ceeblue/web-utils';
@@ -39,7 +38,7 @@ export type SourceError =
      */
     | ReaderError
     /**
-     * Represents a {@link WebSocketReliableError} error
+     * Represents a {@link utils.WebSocketReliableError} error
      */
     | WebSocketReliableError;
 
@@ -342,6 +341,13 @@ export abstract class Source extends EventEmitter implements ICMCD {
     }
 
     /**
+     * True when the source is CMAF passed through to MSE, see {@link Player.passthroughCMAF}
+     */
+    get passthroughCMAF(): boolean {
+        return this._passthroughCMAF;
+    }
+
+    /**
      * @override
      * {@inheritDoc ICMCD.cmcd}
      */
@@ -388,6 +394,12 @@ export abstract class Source extends EventEmitter implements ICMCD {
      * {@inheritDoc ICMCD.cmcdSid}
      */
     set cmcdSid(value: string | undefined) {
+        // CMCD allows 64 characters, and a header or query value needs printable ASCII: anything else would make
+        // every media request fail
+        if (value && !/^[\x20-\x7e]{1,64}$/.test(value)) {
+            this.log(`CMCD session id cleared, it must be up to 64 printable ASCII characters: ${JSON.stringify(value)}`).error();
+            value = undefined;
+        }
         this._cmcdSid = value;
     }
 
@@ -424,7 +436,7 @@ export abstract class Source extends EventEmitter implements ICMCD {
      * by default tracks are combinable to optimize the number of requests
      */
     set tracksCombinable(value: boolean) {
-        if (value && this._playing.passthroughCMAF) {
+        if (value && this._passthroughCMAF) {
             this.log("Tracks can't be combined when passthrough CMAF is enabled").warn();
             value = false;
         }
@@ -454,6 +466,7 @@ export abstract class Source extends EventEmitter implements ICMCD {
     private _dataTime: number;
     private _playing: IPlaying;
     private _mediaExt: string;
+    private _passthroughCMAF: boolean;
     private _audioByteRate: ByteRate;
     private _videoByteRate: ByteRate;
     private _recvByteRate: ByteRate;
@@ -468,6 +481,7 @@ export abstract class Source extends EventEmitter implements ICMCD {
     private _ignoredTracks: Set<number> = new Set();
     private _skippedVideo: number = 0;
     private _skippedAudio: number = 0;
+    private _metadataReady: Promise<void> = Promise.resolve();
 
     /**
      * Create a new Source, to be passed to a Player
@@ -477,7 +491,19 @@ export abstract class Source extends EventEmitter implements ICMCD {
         // (params.query = new URLSearchParams(params.query)).set('audio', 'none');
         // (params.query = new URLSearchParams(params.query)).set('video', 'none');
         // (params.query = new URLSearchParams(params.query)).set('data', 'none');
+        // a copy: mediaExt and streamName are resolved into it, the caller's params must stay reusable for a next start
+        params = { ...params };
         this._url = Connect.buildURL(type, params, protocol);
+        // cmaf is client-side only, it means mp4 passed through to MSE: ask the server for mp4
+        this._passthroughCMAF = params.mediaExt === 'cmaf';
+        if (this._passthroughCMAF) {
+            params.mediaExt = 'mp4';
+            if (this._url.searchParams.has('ext')) {
+                this._url.searchParams.set('ext', 'mp4'); // the server resolves {ext} from it
+            } else {
+                this._url.pathname = this._url.pathname.replace(/\.cmaf$/i, '.mp4');
+            }
+        }
         this._mediaExt = params.mediaExt || ''; // aftet buildURL call to get mediaExt possible correction
         this._streamName = params.streamName || '';
         this._running = false;
@@ -503,7 +529,7 @@ export abstract class Source extends EventEmitter implements ICMCD {
         this._requestedTracks = {};
         this._playing = playing;
         this._fixLiveTime = 0;
-        this._tracksCombinable = playing.passthroughCMAF ? false : true;
+        this._tracksCombinable = !this._passthroughCMAF;
         Promise.resolve().then(() => this._run());
     }
 
@@ -624,55 +650,69 @@ export abstract class Source extends EventEmitter implements ICMCD {
         this.onTrackChange(tracks.audio, tracks.video, tracks.data);
     }
 
-    protected readMetadata(metadata: Metadata) {
-        if (this.closed) {
-            return;
-        }
-
-        // fix metadata
-        (this._metadata = metadata).fix();
-
-        // Call onMetadata (user can possibly change metadata at this level)
-        const initTracks = this.onMetadata(metadata);
-        // Check if onMetadata has closed the source!
-        if (this.closed) {
-            return;
-        }
-
-        // tracks inits?
-        let init = false;
-        if (this._requestedTracks.audio == null) {
-            init = true;
-            this._requestedTracks.audio = initTracks?.audio ?? this._autoFirstTrack(metadata.audioTracks);
-        }
-        if (this._requestedTracks.video == null) {
-            init = true;
-            this._requestedTracks.video = initTracks?.video ?? this._autoFirstTrack(metadata.videoTracks);
-        }
-        if (this._requestedTracks.data == null) {
-            init = true;
-            if (initTracks?.data == null) {
-                this._requestedTracks.data = new Set();
-                // By default we receive all data tracks, even subtitle to allow an immediate switch
-                for (const dataTrack of metadata.dataTracks) {
-                    this._requestedTracks.data.add(dataTrack.id);
+    protected readMetadata(metadata: Metadata): Promise<void> {
+        this._metadataReady = this._metadataReady
+            .then(async () => {
+                if (this.closed) {
+                    return;
                 }
-            } else {
-                this._requestedTracks.data = new Set(initTracks.data);
-            }
-        }
-        if (init) {
-            this.log(`Init tracks ${Util.stringify(this._requestedTracks)}`).info();
-        }
 
-        // Check tracks available after onMetadata to allow an user change into onMetadata
-        if (!metadata.tracks.size) {
-            this.log(`No tracks available for ${this._url.toString()}`).error();
-        }
+                // fix metadata
+                await metadata.fix();
+                if (this.closed) {
+                    return;
+                }
+                this._metadata = metadata;
+
+                // Call onMetadata (user can possibly change metadata at this level)
+                const initTracks = this.onMetadata(metadata);
+                // Check if onMetadata has closed the source!
+                if (this.closed) {
+                    return;
+                }
+
+                // tracks inits?
+                let init = false;
+                if (this._requestedTracks.audio == null) {
+                    init = true;
+                    this._requestedTracks.audio = initTracks?.audio ?? this._autoFirstTrack(metadata.audioTracks);
+                }
+                if (this._requestedTracks.video == null) {
+                    init = true;
+                    this._requestedTracks.video = initTracks?.video ?? this._autoFirstTrack(metadata.videoTracks);
+                }
+                if (this._requestedTracks.data == null) {
+                    init = true;
+                    if (initTracks?.data == null) {
+                        this._requestedTracks.data = new Set();
+                        // By default we receive all data tracks, even subtitle to allow an immediate switch
+                        if (metadata.protocolVersion.major !== 2 || metadata.protocolVersion.minor >= 1) {
+                            // Protocol version 2.0.x has an issue with subtitle tracks (ENG-1378)
+                            for (const dataTrack of metadata.dataTracks) {
+                                this._requestedTracks.data.add(dataTrack.id);
+                            }
+                        }
+                    } else {
+                        this._requestedTracks.data = new Set(initTracks.data);
+                    }
+                }
+                if (init) {
+                    this.log(`Init tracks ${Util.stringify(this._requestedTracks)}`).info();
+                }
+
+                // Check tracks available after onMetadata to allow an user change into onMetadata
+                if (!metadata.tracks.size) {
+                    this.log(`No tracks available for ${this._url.toString()}`).error();
+                }
+            })
+            .catch((error: unknown) => {
+                this.close({ type: 'SourceError', name: 'Unexpected source issue', detail: Util.stringify(error) });
+            });
+        return this._metadataReady;
     }
 
     /**
-     * Ingest audio sample for trackId, if sample is undefined it only changes the tracks
+     * Ingest audio sample for trackId, a track not announced by {@link initTracks} is ignored
      * @param trackId
      * @param sample
      */
@@ -702,7 +742,7 @@ export abstract class Source extends EventEmitter implements ICMCD {
     }
 
     /**
-     * Ingest video sample for trackId, if sample is undefined it only changes the tracks
+     * Ingest video sample for trackId, a track not announced by {@link initTracks} is ignored
      * @param trackId
      * @param sample
      */
@@ -745,8 +785,7 @@ export abstract class Source extends EventEmitter implements ICMCD {
     /**
      * Ingest timed data sample for trackId
      * @param trackId
-     * @param time
-     * @param data
+     * @param sample
      */
     protected readData(trackId: number, sample: Media.Sample) {
         if (this._closed) {
@@ -756,7 +795,7 @@ export abstract class Source extends EventEmitter implements ICMCD {
         if (this.dataTrack == null || !this.dataTrack.has(trackId)) {
             const count = this._ignoredTracks.size;
             if (this._ignoredTracks.add(trackId).size > count) {
-                this.log('Video track ' + trackId + ' unannounced before').error();
+                this.log('Data track ' + trackId + ' unannounced before').error();
             }
             return;
         }
@@ -854,26 +893,26 @@ export abstract class Source extends EventEmitter implements ICMCD {
         // default behavior is to select the correct reader related with the file extension in the url
         let reader: Reader;
         switch (this._mediaExt) {
-            case 'rts': {
-                // WIP remove old version when there is no more old nodes
-                const protocolVersion = this.metadata?.protocolVersion;
-                if (protocolVersion && protocolVersion.major <= 1) {
-                    reader = new RTSReaderOld({ withSize: params.isStream });
-                } else {
-                    reader = new RTSReader({ withSize: params.isStream });
-                }
+            case 'rts':
+                reader = new RTSReader({ withSize: params.isStream });
                 break;
-            }
             case 'mp4':
-                reader = new CMAFReader(this._playing.passthroughCMAF);
+                reader = new CMAFReader(this._passthroughCMAF);
                 break;
             default:
                 throw Error('No demuxer found for ' + this._url.pathname);
         }
         reader.onSample = (type: Media.Type, trackId: number, sample: Media.Sample) => {
-            this.readSample(type, trackId, sample);
+            // Wait metadata ready to avoid race condition on first sample
+            this._metadataReady
+                .then(() => this.readSample(type, trackId, sample))
+                .catch((error: unknown) => {
+                    this.close({ type: 'SourceError', name: 'Unexpected source issue', detail: Util.stringify(error) });
+                });
         };
-        reader.onMetadata = (metadata: Metadata) => this.readMetadata(metadata);
+        reader.onMetadata = (metadata: Metadata) => {
+            this.readMetadata(metadata);
+        };
         reader.onError = (error: ReaderError) => this.close(error);
         reader.log = this.log.bind(this) as ILog;
         reader.read = (data: BufferSource | string) => {
@@ -925,14 +964,14 @@ export abstract class Source extends EventEmitter implements ICMCD {
             return;
         }
 
-        // Set current requestedTracks immediately
-        if (tracks.video) {
+        // Set current requestedTracks immediately, undefined (automatic) keeps the current track
+        if (tracks.video != null) {
             this._requestedTracks.video = tracks.video;
         }
-        if (tracks.audio) {
+        if (tracks.audio != null) {
             this._requestedTracks.audio = tracks.audio;
         }
-        if (tracks.data) {
+        if (tracks.data != null) {
             this._requestedTracks.data = tracks.data;
         }
 
@@ -960,6 +999,9 @@ export abstract class Source extends EventEmitter implements ICMCD {
             return;
         }
         this.log(`Plays ${this._url}`).info();
+        if (this._passthroughCMAF) {
+            this.log('CMAF passthrough: mp4 requested and passed through to MSE untouched').info();
+        }
         try {
             this._running = true;
             // Keep 'await' to wait an error
@@ -1002,6 +1044,8 @@ export abstract class Source extends EventEmitter implements ICMCD {
         if (withCMCD) {
             stats = this._playing.computeStats();
             const cmcd = stats.toCmcd(url, trackIds, this._prevStats);
+            // The content ID of the stream, from its endpoint: toCmcd hashes the media URL, which changes per sequence
+            cmcd.cid = Util.hash(this._url.pathname);
             // If asking for the short version of the cmcd payload remove the following fields
             if (this.cmcd === CMCD.SHORT) {
                 delete cmcd.cid;
@@ -1009,11 +1053,19 @@ export abstract class Source extends EventEmitter implements ICMCD {
                 delete cmcd.ot;
                 delete cmcd.st;
             }
+            // Session ID set by the application, in both payloads
+            if (this._cmcdSid) {
+                cmcd.sid = this._cmcdSid;
+            }
             // Mode
             if (this.cmcdMode === CMCDMode.QUERY) {
                 url.searchParams.set('cmcd', CML.encodeCmcd(cmcd));
             } else {
-                options.headers = CML.toCmcdHeaders(cmcd);
+                // Merge CMCD headers to keep the existing ones, like range
+                options.headers = new Headers(options.headers); // normalize
+                for (const [name, value] of Object.entries(CML.toCmcdHeaders(cmcd))) {
+                    options.headers.set(name, value);
+                }
             }
         }
 

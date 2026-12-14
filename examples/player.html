@@ -22,8 +22,14 @@
         <link href="./css/fontawesome.css" rel="stylesheet">
         <link href="./css/main.css" rel="stylesheet">
 
-        <!-- Applies the stored theme before the first paint, must stay a classic script -->
-        <script src="./js/theme.js"></script>
+        <script>
+            // Applies the stored theme before the first paint, to avoid a flash of the wrong one.
+            // Classic script on purpose: a `type="module"` one is deferred and would paint first.
+            (function () {
+                var stored = localStorage.getItem('wrts-theme') || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+                document.documentElement.dataset.theme = stored === 'dark' ? 'dark' : 'light';
+            })();
+        </script>
     </head>
     <body>
         <div class="shell" id="main" v-cloak>
@@ -40,150 +46,184 @@
 
             <div class="stage">
 
-                <!-- Video -->
-                <div class="player" ref="player"
-                    @mouseenter="onPlayerActivity()"
-                    @mousemove="onPlayerActivity()"
-                    @mouseleave="onPlayerLeave()"
-                    @touchstart="onPlayerTouch($event)"
-                    @contextmenu="onPlayerContextMenu($event)">
+                <!-- Video + settings: left column in side-by-side mode -->
+                <div class="stage-main">
+                    <!-- Video -->
+                    <div class="player" ref="player"
+                        @mouseenter="onPlayerActivity()"
+                        @mousemove="onPlayerActivity()"
+                        @mouseleave="onPlayerLeave()"
+                        @pointerdown="startAdvancedControlsPress($event)"
+                        @pointerup="cancelAdvancedControlsPress()"
+                        @pointercancel="cancelAdvancedControlsPress()"
+                        @pointerleave="cancelAdvancedControlsPress()"
+                        @touchstart="onPlayerTouch($event)">
 
-                    <video autoplay id="video" ref="video" playsinline></video>
+                        <video autoplay id="video" ref="video" playsinline></video>
 
-                    <!-- Hover/touch revealed controls (only while playing) -->
-                    <div class="player-ctrls"
-                        :class="{ 'is-active': isPlaying(), 'is-visible': controlsVisible }">
-                        <button class="pc-btn pc-full"
-                            :title="isFullscreen ? 'Exit fullscreen' : 'Fullscreen'"
-                            @click="fullscreen()">
-                            <i class="fas" :class="isFullscreen ? 'fa-compress' : 'fa-expand'"></i>
+                        <!-- Hover/touch revealed controls (only while playing) -->
+                        <div class="player-ctrls"
+                            :class="{ 'is-active': isPlaying(), 'is-visible': controlsVisible }">
+                            <button class="pc-btn pc-full"
+                                :title="isFullscreen ? 'Exit fullscreen' : 'Fullscreen'"
+                                @click="fullscreen()">
+                                <i class="fas" :class="isFullscreen ? 'fa-compress' : 'fa-expand'"></i>
+                            </button>
+                            <button v-if="advancedControlsVisible" class="pc-btn pc-latency"
+                                :class="{ 'is-on': latencies.length }"
+                                :title="latencies.length ? 'Disable latency measurements' : 'Enable latency measurements'"
+                                :aria-label="latencies.length ? 'Disable latency measurements' : 'Enable latency measurements'"
+                                :aria-pressed="!!latencies.length"
+                                @click="toggleLatencyMeasurements()">
+                                <i class="fas fa-ruler"></i>
+                            </button>
+                            <button v-if="audioDump || videoDump"
+                                class="pc-btn pc-dump" title="Dump captured media for debugging"
+                                aria-label="Dump captured media for debugging" @click="dump()">
+                                <i class="fas fa-bug"></i>
+                            </button>
+                            <button class="pc-btn pc-stop" title="Stop" @click="play()">
+                                <i class="fas fa-stop"></i>
+                            </button>
+                        </div>
+
+                        <!-- Stopped → big Play | Starting → spinner | Mid-stream pause → resume -->
+                        <button class="player-action" title="Play" @click="play()" v-if="isStopped()">
+                            <i class="fas fa-play"></i>
                         </button>
-                        <button class="pc-btn pc-stop" title="Stop" @click="play()">
-                            <i class="fas fa-stop"></i>
+                        <div class="player-action is-loading" v-else-if="isStarting()">
+                            <div class="ring"></div>
+                        </div>
+                        <button class="player-action is-resume" title="Resume"
+                            @click="player.paused = false"
+                            v-else-if="player && player.paused">
+                            <i class="fas fa-play"></i>
                         </button>
-                    </div>
 
-                    <!-- Stopped → big Play | Starting → spinner | Mid-stream pause → resume -->
-                    <button class="player-action" title="Play" @click="play()" v-if="isStopped()">
-                        <i class="fas fa-play"></i>
-                    </button>
-                    <div class="player-action is-loading" v-else-if="isStarting()">
-                        <div class="ring"></div>
-                    </div>
-                    <button class="player-action is-resume" title="Resume"
-                        @click="player.paused = false"
-                        v-else-if="player && player.paused">
-                        <i class="fas fa-play"></i>
-                    </button>
-
-                    <div class="player-alert" v-if="streamError">
-                        <i class="fas fa-exclamation-triangle"></i>
-                        <div class="player-alert-body">
-                            <div class="player-alert-title">
-                                <span class="player-alert-type" v-if="streamError.type">{{ streamError.type }}</span>
-                                <span class="player-alert-name">{{ streamError.name }}</span>
+                        <div class="player-alert" v-if="streamError">
+                            <i class="fas fa-exclamation-triangle"></i>
+                            <div class="player-alert-body">
+                                <div class="player-alert-title">
+                                    <span class="player-alert-type" v-if="streamError.type">{{ streamError.type }}</span>
+                                    <span class="player-alert-name">{{ streamError.name }}</span>
+                                </div>
+                                <div class="player-alert-detail" v-if="streamError.detail">{{ streamError.detail }}</div>
+                                <div class="player-alert-fields" v-if="streamError.fields.length">
+                                    <span class="player-alert-field" v-for="f in streamError.fields" :key="f.label">
+                                        <strong>{{ f.label }}</strong>{{ f.value }}
+                                    </span>
+                                </div>
                             </div>
-                            <div class="player-alert-detail" v-if="streamError.detail">{{ streamError.detail }}</div>
-                            <div class="player-alert-fields" v-if="streamError.fields.length">
-                                <span class="player-alert-field" v-for="f in streamError.fields" :key="f.label">
-                                    <strong>{{ f.label }}</strong>{{ f.value }}
-                                </span>
+                            <button class="player-alert-x" @click="setStreamError(null)"
+                                title="Dismiss" aria-label="Dismiss">
+                                <i class="fas fa-times"></i>
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Settings: track selects, stream input, playback controls, network preset -->
+                    <div class="settings-panel" :class="{ collapsed: controlsHidden }">
+                        <button class="controls-toggle"
+                            :title="controlsHidden ? 'Show stream settings' : 'Hide stream settings'"
+                            :aria-label="controlsHidden ? 'Show stream settings' : 'Hide stream settings'"
+                            :aria-expanded="!controlsHidden"
+                            @click="controlsHidden = !controlsHidden">
+                            <i class="fas fa-sliders"></i>
+                            <span>Stream settings</span>
+                            <i class="fas fa-chevron-down"></i>
+                        </button>
+                        <div v-show="!controlsHidden">
+                            <!-- Track selects -->
+                            <div class="row2 gap-panel">
+                                <div>
+                                    <span class="lbl">Video track</span>
+                                    <select class="sel" id="video-track-selection"
+                                        :disabled="!player || !player.trackSelectable"
+                                        v-model="videoTrackId" @change="onVideoTrackChange()">
+                                        <option :value="undefined" :key="videoTrack">AUTO — {{ videoTrack }}</option>
+                                        <option v-for="[idx, track] of videoTracks" :value="idx">{{ track }}</option>
+                                    </select>
+                                </div>
+                                <div>
+                                    <span class="lbl">Audio track</span>
+                                    <select class="sel" id="audio-track-selection"
+                                        :disabled="!player || !player.trackSelectable"
+                                        v-model="audioTrackId" @change="onAudioTrackChange()">
+                                        <option :value="undefined" :key="audioTrack">AUTO — {{ audioTrack }}</option>
+                                        <option v-for="[idx, track] of audioTracks" :value="idx">{{ track }}</option>
+                                    </select>
+                                </div>
+                            </div>
+
+                            <!-- Stream name (full width) -->
+                            <div class="stream-row gap-panel">
+                                <input class="inp" :disabled="isPlaying()"
+                                    placeholder="StreamName(?id=accessToken) or URL"
+                                    type="text" v-model="stream">
+                            </div>
+
+                            <!-- Controls: mute / live / AFS / protection -->
+                            <div class="ctrl-row gap-panel">
+                                <button class="btn" title="Mute or unmute audio" v-on:click="mute">
+                                    <i class="fas" :class="{ 'fa-volume-up': !muted, 'fa-volume-xmark': muted }"></i>
+                                    {{ muted ? 'Unmute' : 'Mute' }}
+                                </button>
+
+                                <button class="btn" title="Jump to live position"
+                                    :class="{ 'btn-red': player?.running && bufferAmount > player.bufferLimitMiddle }"
+                                    :disabled="!player?.running || bufferAmount <= player.bufferLimitMiddle"
+                                    v-on:click="goLive">
+                                    <i class="fas fa-rocket"></i>
+                                    Live
+                                </button>
+
+                                <label title="Enable or disable adaptive frame skipping" class="tog" :class="{ on: adaptiveFrameSkipping, off: !mutableReliability() }">
+                                    <input type="checkbox" :disabled="!mutableReliability()"
+                                        v-model="adaptiveFrameSkipping" @change="onReliable()">
+                                    <span class="tog-track"></span>
+                                    <span>AFS*</span>
+                                </label>
+
+                                <button class="btn" :class="{ 'btn-cyan': keySystem }"
+                                    :style="{ display: isPlaying() && !keySystem ? 'none' : '' }"
+                                    :disabled="isPlaying()"
+                                    title="Content protection settings" @click="showSettings = true">
+                                    <i class="fas fa-shield-alt"></i>
+                                    {{ activeDrmLabel() }}
+                                </button>
+                            </div>
+                            <p class="ctrl-note">* Adaptive Frame Skipping — drops frames to stay at the live edge</p>
+
+                            <!-- Network preset + buffer min/max (single compact row).
+                                Description is grid-positioned inside the row so it sits next to the
+                                preset select on mobile (instead of floating below the buffer inputs). -->
+                            <div class="net-row gap-panel">
+                                <div class="net-prof">
+                                    <span class="lbl">Network preset</span>
+                                    <select class="sel" v-model="netPreset" @change="setBuffer(undefined, undefined, true)">
+                                        <option :value="preset" v-for="[preset, _] of netPresets">{{ preset }}</option>
+                                    </select>
+                                </div>
+                                <div class="buf-min">
+                                    <span class="lbl">Buffer min (ms)</span>
+                                    <input class="inp" type="number" min="0"
+                                        required oninput="validity.valid||(value='');"
+                                        v-model="bufferMin" @change="setBuffer(this.bufferMin, this.bufferMax)">
+                                </div>
+                                <div class="buf-max">
+                                    <span class="lbl">Buffer max (ms)</span>
+                                    <input class="inp" type="number" min="0"
+                                        required oninput="validity.valid||(value='');"
+                                        :disabled="netPreset === '-auto-'"
+                                        v-model="bufferMax" @change="setBuffer(this.bufferMin, this.bufferMax)">
+                                </div>
+                                <p class="net-desc" v-html="netDescription"></p>
                             </div>
                         </div>
-                        <button class="player-alert-x" @click="setStreamError(null)"
-                            title="Dismiss" aria-label="Dismiss">
-                            <i class="fas fa-times"></i>
-                        </button>
                     </div>
                 </div>
 
-                <!-- Track selects -->
-                <div class="row2 gap-panel">
-                    <div>
-                        <span class="lbl">Video track</span>
-                        <select class="sel" id="video-track-selection"
-                            :disabled="!player || !player.trackSelectable"
-                            v-model="videoTrackId" @change="onVideoTrackChange()">
-                            <option :value="undefined" :key="videoTrack">AUTO — {{ videoTrack }}</option>
-                            <option v-for="[idx, track] of videoTracks" :value="idx">{{ track }}</option>
-                        </select>
-                    </div>
-                    <div>
-                        <span class="lbl">Audio track</span>
-                        <select class="sel" id="audio-track-selection"
-                            :disabled="!player || !player.trackSelectable"
-                            v-model="audioTrackId" @change="onAudioTrackChange()">
-                            <option :value="undefined" :key="audioTrack">AUTO — {{ audioTrack }}</option>
-                            <option v-for="[idx, track] of audioTracks" :value="idx">{{ track }}</option>
-                        </select>
-                    </div>
-                </div>
-
-                <!-- Stream name (full width) -->
-                <div class="stream-row gap-panel">
-                    <input class="inp" :disabled="isPlaying()"
-                        placeholder="StreamName(?id=accessToken) or URL"
-                        type="text" v-model="stream">
-                </div>
-
-                <!-- Controls: mute / live / frame-skip / protection -->
-                <div class="ctrl-row gap-panel">
-                    <button class="btn" title="Mute or unmute audio" v-on:click="mute">
-                        <i class="fas" :class="{ 'fa-volume-up': !muted, 'fa-volume-xmark': muted }"></i>
-                        {{ muted ? 'Unmute' : 'Mute' }}
-                    </button>
-
-                    <button class="btn" title="Jump to live position"
-                        :class="{ 'btn-red': player && bufferAmount > player.bufferLimitMiddle }"
-                        :disabled="!player || bufferAmount <= player.bufferLimitMiddle"
-                        @mouseleave="leaveGoLive" @touchend="leaveGoLive" v-on:click="goLive">
-                        <i class="fas fa-rocket"></i>
-                        Live
-                    </button>
-
-                    <label title="Enable or disable adaptive frame skipping" class="tog" :class="{ on: adaptiveFrameSkipping, off: !mutableReliability() }">
-                        <input type="checkbox" :disabled="!mutableReliability()"
-                            v-model="adaptiveFrameSkipping" @change="onReliable()">
-                        <span class="tog-track"></span>
-                        <span>Frame Skip</span>
-                    </label>
-
-                    <button class="btn" :class="{ 'btn-cyan': keySystem }"
-                        :style="{ display: isPlaying() && !keySystem ? 'none' : '' }"
-                        :disabled="isPlaying()"
-                        title="Content protection settings" @click="showSettings = true">
-                        <i class="fas fa-shield-alt"></i>
-                        {{ activeDrmLabel() }}
-                    </button>
-                </div>
-
-                <!-- Network profile + buffer min/max (single compact row).
-                    Description is grid-positioned inside the row so it sits next to the
-                    profile select on mobile (instead of floating below the buffer inputs). -->
-                <div class="net-row net-buffers gap-panel">
-                    <div class="net-prof">
-                        <span class="lbl">Network profile</span>
-                        <select class="sel" v-model="netProfile" @change="setBuffer(undefined, undefined, true)">
-                            <option :value="profil" v-for="[profil, _] of netProfiles">{{ profil }}</option>
-                        </select>
-                    </div>
-                    <div class="buf-min">
-                        <span class="lbl">Buffer min (ms)</span>
-                        <input class="inp" type="number" min="0"
-                            required oninput="validity.valid||(value='');"
-                            v-model="bufferMin" @change="setBuffer(this.bufferMin, this.bufferMax)">
-                    </div>
-                    <div class="buf-max">
-                        <span class="lbl">Buffer max (ms)</span>
-                        <input class="inp" type="number" min="0"
-                            required oninput="validity.valid||(value='');"
-                            :disabled="netProfile === '-auto-'"
-                            v-model="bufferMax" @change="setBuffer(this.bufferMin, this.bufferMax)">
-                    </div>
-                    <p class="net-desc" v-html="netDescription"></p>
-                </div>
-
-                <!-- Panel: graph / messages (docks bottom by default, or right on wide screens) -->
+                <!-- Panel: graph / messages / timeline (docks bottom by default, or right on wide screens) -->
                 <div class="stage-panel">
                     <div class="tab-bar">
                         <button class="tab-btn" :class="{ on: activeBottomTab === 'graph' }"
@@ -310,11 +350,12 @@
                                                 v-model="drm.license" placeholder="https://...">
                                         </div>
 
-                                        <div class="drm-field" v-if="drm.id === 'fairplay'">
+                                        <div class="drm-field">
                                             <span class="lbl">Certificate URL</span>
                                             <input class="inp" type="text"
                                                 :disabled="!drm.enabled || isPlaying()"
-                                                v-model="drm.certificate" placeholder="https://...">
+                                                v-model="drm.certificate"
+                                                :placeholder="drm.id === 'fairplay' ? 'https://...' : 'optional, https://...'">
                                         </div>
 
                                         <div class="drm-field">
@@ -393,12 +434,7 @@
         // development version, includes helpful console warnings
         // import { createApp } from 'https://cdn.jsdelivr.net/npm/vue@3/dist/vue.esm-browser.js';
         // production version, optimized for size and speed
-        import { createApp } from 'https://cdn.jsdelivr.net/npm/vue@3/dist/vue.esm-browser.prod.js';
-        // Chrome shared with dash-player.html: theme, tabs/messages, metrics export, layout
-        import {
-            PlayState, themeMixin, messagesMixin, sidePanelMixin, metricsMixin, timelineMixin,
-            normalizeError, setupDebugOverlay, logMediaEvents
-        } from "./js/common.js";
+        import { createApp, nextTick } from 'https://cdn.jsdelivr.net/npm/vue@3/dist/vue.esm-browser.prod.js';
         const { EpochTime, Util, NetAddress, Connect, LogLevel, log, UIMetrics, BinaryWriter } = utils;
 
         // displays logs ERROR, WARN & INFO logs,
@@ -416,6 +452,19 @@
         log('wrts-client version:', VERSION).info();
         log('web-utils version:', utils.VERSION).info();
 
+        const PlayState = {
+            PLAYING: 'PLAYING',
+            STARTING: 'STARTING',
+            STOPPED: 'STOPPED'
+        };
+
+        const THEME_KEY = 'wrts-theme';
+        const THEME_CYCLE = ['light', 'dark'];
+
+        // Beyond that the oldest rows are dropped, the messages panel is a tail not an archive.
+        const MAX_MESSAGES = 200;
+        const ADVANCED_CONTROLS_LONG_PRESS_MS = 1000;
+
         // HTMLMediaElement.error.code → MediaError constant name. Surfaced in the alert when the
         // native video element fires `onerror` (the Player usually wraps this in a richer
         // 'Playback error' via onStop, but we render the raw code in case it doesn't).
@@ -425,6 +474,9 @@
             3: 'MEDIA_ERR_DECODE',
             4: 'MEDIA_ERR_SRC_NOT_SUPPORTED'
         };
+
+        // Keys the .player-alert renders itself, everything else on the error object becomes a chip.
+        const ALERT_RESERVED_KEYS = new Set(['type', 'name', 'detail']);
 
         // URL-safe base64 round-trip for UTF-8 strings: `+` and `/` are remapped to `-` and `_`
         // and padding is stripped, so the encoded value can sit directly in a query parameter
@@ -447,12 +499,202 @@
             return new TextDecoder().decode(bytes);
         }
 
+        function downloadDate() {
+            return new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d{3}Z$/, 'Z');
+        }
+
+        function downloadFile(name, data, type) {
+            const url = URL.createObjectURL(new Blob([data], { type }));
+            const link = document.createElement('a');
+            link.href = url;
+            link.download = name;
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+            URL.revokeObjectURL(url);
+        }
+
+        /**
+         * Normalizes any error shape (a Player onStop union member, a synthesized video onerror, an
+         * input-validation error) into what .player-alert renders:
+         * `{ type, name, detail, fields: [{ label, value }] }`. Unknown own-properties become
+         * key/value chips, so subsystem context (mimeType, track, url, reason, code, ...) stays
+         * visible without a UI variant per error type.
+         */
+        function normalizeError(error) {
+            if (!error) {
+                return null;
+            }
+            const fields = [];
+            for (const key of Object.keys(error)) {
+                if (ALERT_RESERVED_KEYS.has(key)) {
+                    continue;
+                }
+                const value = error[key];
+                if (value == null || value === '') {
+                    continue;
+                }
+                let display;
+                if (typeof value === 'object') {
+                    // JSON rather than String(), which would render '[object Object]'
+                    try {
+                        display = JSON.stringify(value);
+                    } catch {
+                        display = String(value);
+                    }
+                } else {
+                    display = String(value);
+                }
+                fields.push({ label: key, value: display });
+            }
+            return {
+                // Strip the redundant 'Error' suffix from union discriminants, so the badge
+                // reads 'SOURCE' rather than 'SOURCEERROR'.
+                type: (error.type || '').replace(/Error$/, '') || null,
+                name: error.name || 'Unknown error',
+                detail: error.detail || null,
+                fields
+            };
+        }
+
+        /**
+         * Builds a fixed, collapsible on-screen panel mirroring every `log()` line (newest at the
+         * end), so logs can be read, copied or downloaded on a device with no working
+         * chrome://inspect.
+         * Hooks `log.on` non-destructively, the default console output still runs.
+         */
+        function setupDebugOverlay() {
+            const PANEL_VH = 40; // expanded height
+            const MAX_ROWS = 500; // cap retained rows to avoid unbounded DOM/memory growth
+            // Container: header bar (always visible) + scrollable log box.
+            const panel = document.createElement('div');
+            panel.style.cssText = 'position:fixed;bottom:0;left:0;right:0;z-index:99999;background:rgba(0,0,0,.85);font:11px/1.35 monospace;';
+            const header = document.createElement('div');
+            header.style.cssText =
+                'display:flex;gap:8px;align-items:center;padding:3px 6px;' +
+                'background:#111;color:#ccc;border-top:1px solid #333;cursor:pointer;user-select:none';
+            const title = document.createElement('span');
+            title.textContent = '▾ debug logs';
+            title.style.flex = '1';
+            const copyBtn = document.createElement('button');
+            copyBtn.textContent = 'copy';
+            copyBtn.style.cssText = 'font:11px monospace';
+            const downloadBtn = document.createElement('button');
+            downloadBtn.textContent = 'download';
+            downloadBtn.style.cssText = 'font:11px monospace';
+            const clearBtn = document.createElement('button');
+            clearBtn.textContent = 'clear';
+            clearBtn.style.cssText = 'font:11px monospace';
+            const box = document.createElement('div');
+            box.style.cssText =
+                'overflow:auto;color:#9f9;padding:4px 6px;white-space:pre-wrap;word-break:break-word;' + 'height:' + PANEL_VH + 'vh';
+            header.append(title, copyBtn, downloadBtn, clearBtn);
+            panel.append(header, box);
+
+            // Rows are oldest-on-top (chronological), export them as-is.
+            const getText = () => Array.from(box.children)
+                .map(row => row.textContent)
+                .join('\n');
+
+            let collapsed = false;
+            const apply = () => {
+                box.style.display = collapsed ? 'none' : 'block';
+                title.textContent = (collapsed ? '▸' : '▾') + ' debug logs';
+                // Reserve page space so the panel never permanently hides page content
+                // (e.g. the bottom of the metrics graph). Collapsed → just the header bar.
+                document.body.style.paddingBottom = collapsed ? '26px' : 'calc(' + PANEL_VH + 'vh + 26px)';
+            };
+            header.onclick = e => {
+                if (e.target === clearBtn || e.target === copyBtn || e.target === downloadBtn) {
+                    return;
+                }
+                collapsed = !collapsed;
+                apply();
+            };
+            clearBtn.onclick = () => {
+                box.textContent = '';
+            };
+            downloadBtn.onclick = () => {
+                downloadFile(`wrts-logs-${downloadDate()}.txt`, getText(), 'text/plain;charset=utf-8');
+            };
+            copyBtn.onclick = () => {
+                const text = getText();
+                const done = ok => {
+                    copyBtn.textContent = ok ? 'copied!' : 'copy failed';
+                    setTimeout(() => {
+                        copyBtn.textContent = 'copy';
+                    }, 1500);
+                };
+                // navigator.clipboard needs a secure context (https/localhost); fall back to
+                // a temporary textarea + execCommand for plain-http LAN access from the phone.
+                if (navigator.clipboard && window.isSecureContext) {
+                    navigator.clipboard.writeText(text).then(
+                        () => done(true),
+                        () => done(false)
+                    );
+                } else {
+                    const ta = document.createElement('textarea');
+                    ta.value = text;
+                    ta.style.cssText = 'position:fixed;top:0;left:0;opacity:0';
+                    document.body.appendChild(ta);
+                    ta.focus();
+                    ta.select();
+                    let ok = false;
+                    try {
+                        ok = document.execCommand('copy');
+                    } catch {}
+                    document.body.removeChild(ta);
+                    done(ok);
+                }
+            };
+
+            const ready = () => {
+                document.body.appendChild(panel);
+                apply();
+            };
+            document.readyState === 'loading' ? addEventListener('DOMContentLoaded', ready) : ready();
+            log.on = (level, args) => {
+                const line = args.map(a => Util.stringify(a, { noBin: true })).join(' ');
+                const row = document.createElement('div');
+                row.style.color = level === 'error' ? '#f55' : level === 'warn' ? '#fd5' : '#9f9';
+                const d = new Date();
+                const ts =
+                    String(d.getHours()).padStart(2, '0') + ':' +
+                    String(d.getMinutes()).padStart(2, '0') + ':' +
+                    String(d.getSeconds()).padStart(2, '0') + '.' +
+                    String(d.getMilliseconds()).padStart(3, '0');
+                row.textContent = `${ts} [${level}] ${line}`;
+                // Stick to the end only when the user is already at the bottom and isn't
+                // selecting text inside the box (so manual scroll-up / text selection is preserved).
+                const slack = 4; // px tolerance for "at bottom"
+                const wasAtBottom = box.scrollTop + box.clientHeight >= box.scrollHeight - slack;
+                const selection = window.getSelection();
+                const selecting = selection && !selection.isCollapsed && box.contains(selection.anchorNode);
+                box.appendChild(row); // newest at the end
+                // Trim oldest rows (top) to keep DOM/memory bounded on long sessions
+                while (box.childElementCount > MAX_ROWS) {
+                    box.removeChild(box.firstChild);
+                }
+                if (wasAtBottom && !selecting) {
+                    box.scrollTop = box.scrollHeight;
+                }
+            };
+        }
+
+        // Raw <video> media events worth logging when diagnosing a freeze. 'timeupdate' is left out
+        // (too noisy), and so are 'durationchange'/'progress' which flood on Safari (one per append).
+        const MEDIA_EVENTS = [
+            'play', 'playing', 'pause', 'waiting', 'stalled', 'suspend', 'emptied', 'ended',
+            'seeking', 'seeked', 'ratechange', 'canplay', 'canplaythrough', 'loadeddata', 'loadedmetadata'
+        ];
+
         createApp({
-            mixins: [themeMixin, messagesMixin, sidePanelMixin, metricsMixin, timelineMixin],
             data() {
                 return {
                     PlayState: PlayState,
                     playState: PlayState.STOPPED,
+
+                    theme: localStorage.getItem(THEME_KEY) || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'),
 
                     stream: '',
                     muted: false,
@@ -468,8 +710,9 @@
                     showSettings: false,
 
                     sidePanel: options.sidePanel ? true : false, // dock the metrics panel to the right (large screens)
+                    controlsHidden: false,
                     controlsVisible: false,
-                    _controlsTimer: null,
+                    advancedControlsVisible: false,
                     isFullscreen: false,
 
                     // Widevine-only robustness presets. Keyed by display label, the value is the
@@ -490,11 +733,11 @@
                     ]),
                     contentProtection: [
                         { id: 'widevine', label: 'Widevine', keySystem: 'com.widevine.alpha',
-                            enabled: true, license: '', headers: [],
+                            enabled: true, license: '', certificate: '', headers: [],
                             audioRobustness: 'HW_SECURE_CRYPTO,SW_SECURE_CRYPTO',
                             videoRobustness: 'HW_SECURE_DECODE,SW_SECURE_DECODE' },
                         { id: 'playready', label: 'PlayReady', keySystem: 'com.microsoft.playready',
-                            enabled: true, license: '', headers: [], audioRobustness: '', videoRobustness: '' },
+                            enabled: true, license: '', certificate: '', headers: [], audioRobustness: '', videoRobustness: '' },
                         { id: 'fairplay', label: 'FairPlay', keySystem: 'com.apple.fps.1_0',
                             enabled: true, license: '', certificate: '', headers: [], audioRobustness: '', videoRobustness: '' }
                     ],
@@ -514,10 +757,30 @@
                     audioTrack: 'Audio',
                     audioTrackId: undefined,
                     streamError: null,
+
+                    // Bottom panel
+                    activeBottomTab: 'graph',
+                    messages: [],
+                    unreadMessages: 0,
+
+                    // Timeline toolbar, mirroring the UITimeline widget state
+                    tlAxis: 'reception', // 'media' (DTS) | 'reception' (wall-clock)
+                    tlFollowing: true, // pinned to live | frozen for inspection
+                    tlWindow: 10, // visible window in seconds
+                    tlWindows: [5, 10, 30, 60],
+
+                    // Display label => array of samples, one per poll. Values are strings with their
+                    // unit ('850kbps'), UIMetrics parses the number out and keeps the unit as a suffix.
+                    stats: new Map(),
+                    // Local and media time of each sample, the first two columns of the CSV export
+                    times: [],
+                    hasMetrics: false,
+                    uiStats: null,
                     deltaStats: {},
+
                     player: null,
                     latencies: [],
-                    netProfiles: new Map([
+                    netPresets: new Map([
                         ['-auto-', [
                             "Dynamically adjusts the maximum buffer limit based on the configured minimum buffer limit and current network conditions.",
                         ]],
@@ -541,7 +804,7 @@
                             2000, 4000 // 3 seconds
                         ]],
                     ]),
-                    netProfile: '-auto-'
+                    netPreset: '-auto-'
                 }
             },
             mounted() {
@@ -554,12 +817,25 @@
                 this.host = new NetAddress(host || location.host, 443);
                 this.stream = options.stream || '';
                 this.sourceType = (host && host.toLowerCase().startsWith('ws')) ? WSSource : HTTPAdaptiveSource;
+                this.player = new Player(this.$refs.video, this.sourceType);
                 const bufferMin = Number(options.bufferMin);
                 const bufferMax = Number(options.bufferMax);
                 if (Number.isFinite(bufferMax)) {
-                    this.netProfile = '-manual-';
+                    this.netPreset = '-manual-';
                 }
                 this.setBuffer(bufferMin, bufferMax);
+
+                // An OS theme change overrides the stored choice (the initial paint is done in <head>).
+                this._themeQuery = matchMedia('(prefers-color-scheme: dark)');
+                this._themeListener = (e) => {
+                    this.theme = e.matches ? 'dark' : 'light';
+                    localStorage.removeItem(THEME_KEY);
+                    this.applyTheme();
+                };
+                this._themeQuery.addEventListener('change', this._themeListener);
+
+                // The watcher below only fires on a change, apply whatever the page defaulted to.
+                document.documentElement.classList.toggle('layout-side', this.sidePanel);
 
                 // Track fullscreen state so the overlay button can flip between expand/compress icons.
                 // iOS Safari uses native video fullscreen (webkit*fullscreen events on the video).
@@ -568,43 +844,65 @@
                 };
                 document.addEventListener('fullscreenchange', this._fsListener);
                 document.addEventListener('webkitfullscreenchange', this._fsListener);
-                this.$refs.video.addEventListener('webkitbeginfullscreen', () => { this.isFullscreen = true; });
-                this.$refs.video.addEventListener('webkitendfullscreen', () => { this.isFullscreen = false; });
+                const video = this.$refs.video;
+                video.addEventListener('webkitbeginfullscreen', () => { this.isFullscreen = true; });
+                video.addEventListener('webkitendfullscreen', () => { this.isFullscreen = false; });
 
                 // Debug: log raw <video> media events to diagnose freezes (append ?events to the URL).
                 if (options.events) {
-                    logMediaEvents(this.$refs.video, () => (this.player ? 'speed=' + (this.player.playbackSpeed || 0).toFixed(2) : ''));
+                    /** Logs the raw media events of a <video> element. Enabled by the `?events` query parameter. */
+                    for (const name of MEDIA_EVENTS) {
+                        video.addEventListener(name, () =>
+                            log(
+                                '[event]',
+                                name,
+                                't=' + video.currentTime.toFixed(3),
+                                'paused=' + video.paused,
+                                'readyState=' + video.readyState,
+                                'seeking=' + video.seeking,
+                                'rate=' + video.playbackRate,
+                                'speed=' + (this.player?.playbackSpeed || 0).toFixed(2)
+                            ).info()
+                        );
+                    }
                 }
 
                 const drawContext = this.canvas.getContext('2d');
 
                 // Stats to be displayed in the UI
                 const bandwidths = []; this.stats.set("Bandwidth", bandwidths);
+                const avOffsets = []; this.stats.set("A/V offset", avOffsets);
+                const fps = []; this.stats.set("Video FPS", fps); // received video frames
                 const bufferAmounts = []; this.stats.set("Buffer", bufferAmounts);
                 const latencies = this.latencies; this.stats.set("Latency", latencies);
                 const e2eLatencies = []; this.stats.set("Latency e2e", e2eLatencies);
                 const playbackRates = []; this.stats.set("Playback rate", playbackRates);
                 const playbackSpeeds = []; this.stats.set("Playback speed", playbackSpeeds);
-                const fps = []; this.stats.set("Video FPS", fps);
                 const trackAudio = []; this.stats.set("Track audio", trackAudio);
                 const trackVideo = []; this.stats.set("Track video", trackVideo);
                 const skippedAudio = []; this.stats.set("Skipped audio", skippedAudio);
                 const skippedVideo = []; this.stats.set("Skipped video", skippedVideo);
+                const droppedFps = []; this.stats.set("Dropped FPS", droppedFps); // renderer drops
                 const stalls = []; this.stats.set("Stalls", stalls);
-                const freezes = []; this.stats.set("Freezes", freezes);
 
                 this.uiStats = new UIMetrics(this.$refs.stats);
 
                 // Timeline widget: owns its canvas/tooltip and render loop, fed per sample below.
-                this.bindTimeline(new UITimeline(this.$refs.timelineBox),
-                    () => (this.player ? this.player.currentTime * 1000 : undefined));
+                // Grabbing its overview auto-freezes it, so the follow button must follow.
+                this.uiTimeline = new UITimeline(this.$refs.timelineBox);
+                this.uiTimeline.axis = this.tlAxis;
+                this.uiTimeline.windowDuration = this.tlWindow;
+                this.uiTimeline.getMediaTime = () => (this.player.running ? this.player.currentTime * 1000 : undefined);
+                this.uiTimeline.onFollowingChange = following => {
+                    this.tlFollowing = following;
+                };
 
-                setInterval(() => {
+                let prevDropped;
+                let prevSampleTime;
+                const computeStats = () => {
                     const player = this.player;
-                    if(player) {
-                        // In '-auto-' the player owns the high limit, so the (disabled) input just
-                        // reports what its tuning settled on.
-                        if(this.netProfile === '-auto-' && this.bufferMax !== player.bufferLimitHigh) {
+                    if(player.running) {
+                        if(this.netPreset === '-auto-' && this.bufferMax !== player.bufferLimitHigh) {
                             this.bufferMax = player.bufferLimitHigh;
                         }
                         this.hasMetrics = true;
@@ -618,7 +916,12 @@
                             bufferAmounts.push((stats.bufferAmount || 0)+"ms");
                         }
                         this.bufferAmount = stats.bufferAmount || 0;
-                        if(latencies.length || (options.latency && stats.latency)) {
+                        // Received audio end minus video end, positive when audio is ahead
+                        if(avOffsets.length || (this._audioEnd != null && this._videoEnd != null)) {
+                            const offset = (this._audioEnd ?? 0) - (this._videoEnd ?? 0);
+                            avOffsets.push((offset > 0 ? '+' : '') + offset + "ms");
+                        }
+                        if(latencies.length || (!this.advancedControlsVisible && options.latency && stats.latency)) {
                             latencies.push((stats.latency || 0) +"ms");
                         }
 
@@ -631,49 +934,109 @@
                         skippedAudio.push((((stats.skippedAudio || 0) - (this.deltaStats.skippedAudio || 0)) /1000).toFixed(1)+"s");
                         skippedVideo.push((((stats.skippedVideo || 0) - (this.deltaStats.skippedVideo || 0)) /1000).toFixed(1)+"s");
 
-                        stalls.push((stats.stallCount || 0) - (this.deltaStats.stallCount || 0));
-                        freezes.push((player.freezeCount || 0) - (this.deltaStats.freezeCount || 0));
+                        // Frames dropped by the renderer since the previous sample
+                        const now = performance.now();
+                        const dropped = video.getVideoPlaybackQuality?.().droppedVideoFrames;
+                        const elapsed = prevSampleTime ? (now - prevSampleTime) / 1000 : 0;
+                        droppedFps.push((elapsed && dropped != null && prevDropped != null ? Math.max(0, dropped - prevDropped) / elapsed : 0).toFixed(2));
+                        prevDropped = dropped;
+                        prevSampleTime = now;
 
-                        const e2eLatency = EpochTime.getLatency(this.$refs.video, this.canvas, drawContext);
-                        if(e2eLatencies.length || (e2eLatency>0 && e2eLatency<0xFFFF)) {
-                            // displaid only if activated!
-                            e2eLatencies.push(e2eLatency+"ms");
+                        stalls.push((stats.stallCount || 0) - (this.deltaStats.stallCount || 0));
+
+                        if(latencies.length) {
+                            const e2eLatency = EpochTime.getLatency(video, this.canvas, drawContext);
+                            if(e2eLatencies.length || (e2eLatency>0 && e2eLatency<0xFFFF)) {
+                                // displaid only if activated!
+                                e2eLatencies.push(e2eLatency+"ms");
+                            }
+                        } else if (e2eLatencies.length) {
+                            // keeps the series aligned, 0 = no measure
+                            e2eLatencies.push('0ms');
                         }
                         this.times.push({
                             time: new Date().toISOString(),
                             mediaTime: player.currentTime
                         });
+                    } else {
+                        prevDropped = prevSampleTime = undefined;
                     }
                     this.uiStats.display(this.stats);
-                }, 700);
+                    setTimeout(computeStats, 700);
+                }
+                computeStats();
             },
             beforeUnmount() {
+                if (this._themeQuery) {
+                    this._themeQuery.removeEventListener('change', this._themeListener);
+                }
                 if (this._fsListener) {
                     document.removeEventListener('fullscreenchange', this._fsListener);
                     document.removeEventListener('webkitfullscreenchange', this._fsListener);
                 }
                 if (this._controlsTimer) clearTimeout(this._controlsTimer);
+                if (this._advancedControlsTimer) clearTimeout(this._advancedControlsTimer);
+                if (this.uiTimeline) {
+                    this.uiTimeline.destroy();
+                }
             },
             watch: {
-                // Bootstrap JS is not loaded here, so toggle `modal-open` on <body> manually so the
-                // page behind the dialog stops scrolling while the settings modal is visible.
+                // Stop the page behind the dialog from scrolling while the settings modal is visible.
                 showSettings(value) {
                     document.body.classList.toggle('modal-open', value);
+                },
+                // Only flags <html>, the CSS gates the split on wide screens.
+                sidePanel(value) {
+                    document.documentElement.classList.toggle('layout-side', value);
                 }
             },
             methods: {
+                // ── Theme ──
+                cycleTheme() {
+                    this.theme = THEME_CYCLE[(THEME_CYCLE.indexOf(this.theme) + 1) % THEME_CYCLE.length];
+                    localStorage.setItem(THEME_KEY, this.theme);
+                    this.applyTheme();
+                },
+                applyTheme() {
+                    document.documentElement.dataset.theme = this.theme === 'dark' ? 'dark' : 'light';
+                },
+                themeIcon() {
+                    return { light: 'fa-sun', dark: 'fa-moon' }[this.theme];
+                },
+                themeTooltip() {
+                    return `Theme: ${this.theme} (click to cycle)`;
+                },
+
                 setStreamError(error) {
                     this.streamError = normalizeError(error);
                 },
 
-                // ── Player overlay controls (fullscreen / stop on hover or tap) ──
+                // ── Player overlay controls (playback + long-press debug actions) ──
                 onPlayerActivity(isTouch = false) {
                     if (!this.isPlaying()) return;
                     this._scheduleControls(isTouch);
                 },
                 onPlayerLeave() {
                     if (this._controlsTimer) clearTimeout(this._controlsTimer);
+                    this.cancelAdvancedControlsPress();
                     this.controlsVisible = false;
+                },
+                startAdvancedControlsPress(event) {
+                    // On touch, the initial press reveals the regular controls; on desktop they may
+                    // already be visible from hover. In both cases, holding the video surface reveals
+                    // the hidden debug controls, while presses begun on a control remain regular clicks.
+                    if (!this.isPlaying() || event.button !== 0 || event.target.closest('button')) return;
+                    this.cancelAdvancedControlsPress();
+                    this._advancedControlsTimer = setTimeout(() => {
+                        this._advancedControlsTimer = null;
+                        this.advancedControlsVisible = true;
+                        this._scheduleControls(true);
+                        if (event.pointerType !== 'mouse') navigator.vibrate?.(25);
+                    }, ADVANCED_CONTROLS_LONG_PRESS_MS);
+                },
+                cancelAdvancedControlsPress() {
+                    if (this._advancedControlsTimer) clearTimeout(this._advancedControlsTimer);
+                    this._advancedControlsTimer = null;
                 },
                 onPlayerTouch(event) {
                     if (!this.isPlaying()) return;
@@ -704,16 +1067,6 @@
                         this.controlsVisible = false;
                     }, 3000);
                 },
-                onPlayerContextMenu(event) {
-                    // Hidden debug shortcut: right-click on the player → dump current buffers and pause.
-                    // (Listener lives on the .player container so the overlay can't swallow it.)
-                    event.preventDefault();
-                    this.dump();
-                    if (this.player) {
-                        this.player.paused = true;
-                    }
-                },
-
                 buildStream() {
                     if(!this.stream) {
                         this.stream  = 'out+de1e6f7c-e5db-450b-9603-c3644274779b';
@@ -781,11 +1134,9 @@
                         const config = {
                             license: hasHeaders ? { url: license, headers } : license
                         };
-                        if (drm.id === 'fairplay') {
-                            const cert = drm.certificate.trim();
-                            if (cert) {
-                                config.certificate = cert;
-                            }
+                        const cert = drm.certificate.trim();
+                        if (cert) {
+                            config.certificate = cert;
                         }
                         if (hasRobustness) {
                             config.configurations = Connect.createMediaKeySystemConfigurations({
@@ -834,7 +1185,7 @@
                         if (!drm.license) { continue; }
                         const entry = { id: drm.id, license: drm.license };
                         if (!drm.enabled) { entry.enabled = false; }
-                        if (drm.id === 'fairplay' && drm.certificate) { entry.certificate = drm.certificate; }
+                        if (drm.certificate) { entry.certificate = drm.certificate; }
                         const headers = drm.headers.filter(h => h.name);
                         if (headers.length) { entry.headers = headers; }
                         if (drm.audioRobustness) { entry.audioRobustness = drm.audioRobustness; }
@@ -863,7 +1214,7 @@
                         if (!drm) { continue; }
                         if (entry.enabled === false) { drm.enabled = false; }
                         if (typeof entry.license === 'string') { drm.license = entry.license; }
-                        if (drm.id === 'fairplay' && typeof entry.certificate === 'string') { drm.certificate = entry.certificate; }
+                        if (typeof entry.certificate === 'string') { drm.certificate = entry.certificate; }
                         if (Array.isArray(entry.headers)) {
                             drm.headers = entry.headers
                                 .filter(h => h && typeof h.name === 'string')
@@ -876,12 +1227,11 @@
 
 
                 play() {
-                    this.startTime = Util.time();
-                    log('Play stream', this.stream, 'with options', options).info();
-                    if (this.player) {
+                    if (!this.isStopped()) {
                         this.player.stop();
                         return;
                     }
+                    log('Play stream', this.stream, 'with options', options).info();
                     // reset error
                     this._lastMediaError = null;
                     this.setStreamError(null);
@@ -909,19 +1259,20 @@
                     }
 
                     this.playState = PlayState.STARTING;
+                    this.startTime = Util.time();
 
-                    const videoElement = this.$refs.video;
-                    videoElement.muted = this.muted;
-                    videoElement.autoplay = true;
-                    videoElement.onloadeddata = () => {
+                    const video = this.$refs.video;
+                    video.muted = this.muted;
+                    video.autoplay = true;
+                    video.onloadeddata = () => {
                         log('TTFF :', Util.time()-this.startTime).info();
                         this.playState = PlayState.PLAYING;
                     };
-                    videoElement.onerror = () => {
-                        const mediaError = videoElement.error;
+                    video.onerror = () => {
+                        const mediaError = video.error;
                         if (mediaError) {
                             // Capture it: the Player resets the video element before calling onStop,
-                            // which clears videoElement.error. We read this snapshot in onStop so the
+                            // which clears video.error. We read this snapshot in onStop so the
                             // real root cause survives instead of being overwritten by the symptom.
                             this._lastMediaError = { code: mediaError.code, message: mediaError.message };
                             log(
@@ -944,7 +1295,6 @@
                     };
 
                     // Now we can start the player
-                    this.player = new Player(videoElement, this.sourceType);
                     this.player.onStart = this.onStart.bind(this);
                     this.player.onStop = this.onStop.bind(this);
                     this.player.onTrackChange = this.onTrackChange.bind(this);
@@ -952,9 +1302,16 @@
 
                     this.player.onAudioAppended = data => this.audioDump && this.audioDump.write(data);
                     this.player.onVideoAppended = data => this.videoDump && this.videoDump.write(data);
-                    // Per-sample reception feed for the Timeline widget
-                    this.player.onVideo = (track, sample) => this.uiTimeline.pushVideo(track, sample);
-                    this.player.onAudio = (track, sample) => this.uiTimeline.pushAudio(track, sample);
+                    // Per-sample reception feed for the Timeline widget and the A/V offset metric
+                    this._audioEnd = this._videoEnd = undefined;
+                    this.player.onVideo = (track, sample) => {
+                        this._videoEnd = sample.time + sample.duration;
+                        this.uiTimeline.pushVideo(track, sample);
+                    };
+                    this.player.onAudio = (track, sample) => {
+                        this._audioEnd = sample.time + sample.duration;
+                        this.uiTimeline.pushAudio(track, sample);
+                    };
                     this.player.onData = (track, time, duration, data) => {
                         this.pushMessage(track, data);
                         this.uiTimeline.pushData(track, { time, duration, data });
@@ -970,9 +1327,7 @@
                     }
                     this.player.onBufferChange = () => {
                         if (this.fixedPlaybackRate) {
-                            if (videoElement.playbackRate !== 1) {
-                                videoElement.playbackRate = 1;
-                            }
+                            this.player.playbackRate = 1;
                         } else {
                             this.player.adjustPlaybackRate();
                         }
@@ -992,15 +1347,15 @@
                     this.player.cmcdSid = options.cmcdSid;
                 },
                 onStop(error) {
-                    const videoElement = this.$refs.video;
+                    const video = this.$refs.video;
                     if(error) {
                         log('onStop', error).error();
                         // Surface the native MediaError: an "Append buffer issue" with
                         // "HTMLMediaElement.error attribute is not null" is a *secondary* symptom — the
                         // <video> element failed first. Prefer the snapshot captured by onerror because
-                        // the Player resets the video element before this fires, clearing videoElement.error;
+                        // the Player resets the video element before this fires, clearing video.error;
                         // fall back to a live read in case onerror never ran.
-                        const mediaError = this._lastMediaError || videoElement.error;
+                        const mediaError = this._lastMediaError || video.error;
                         if (mediaError) {
                             log(
                                 '>>> ROOT CAUSE VIDEO MediaError:',
@@ -1028,10 +1383,10 @@
                     } else {
                         log('onStop').info();
                     }
-                    videoElement.muted = this.muted;
-                    videoElement.autoplay = true;
-                    videoElement.onloadeddata = null;
-                    videoElement.onerror = null;
+                    video.muted = this.muted;
+                    video.autoplay = true;
+                    video.onloadeddata = null;
+                    video.onerror = null;
 
                     this.audioTracks = new Map();
                     this.audioTrack = 'Audio';
@@ -1041,7 +1396,6 @@
                     this.videoTrackId = undefined;
                     this.streamMetadata = null;
 
-                    this.player = null;
                     this.playState = PlayState.STOPPED;
                     this.keySystem = null;
                     this.controlsVisible = false;
@@ -1074,37 +1428,106 @@
                         }
                     }
                 },
+
+                // ── Bottom panel: tabs and data messages ──
+                selectBottomTab(tab) {
+                    this.activeBottomTab = tab;
+                    if (tab === 'messages') {
+                        this.unreadMessages = 0;
+                        this.scrollMessagesToBottom();
+                    }
+                },
+                resetMessages() {
+                    this.messages = [];
+                    this.unreadMessages = 0;
+                    this.activeBottomTab = 'graph';
+                },
+                formatReceptionTime(date = new Date()) {
+                    return date.toLocaleTimeString([], {
+                        hour: '2-digit',
+                        minute: '2-digit',
+                        second: '2-digit'
+                    });
+                },
+                scrollMessagesToBottom() {
+                    nextTick(() => {
+                        const panel = this.$refs.messagesPanel;
+                        if (panel) {
+                            panel.scrollTop = panel.scrollHeight;
+                        }
+                    });
+                },
+                pushMessage(track, data) {
+                    this.messages.push({
+                        track,
+                        receivedAt: this.formatReceptionTime(),
+                        // One row per message: newlines would break the fixed-height monospace layout
+                        text: Util.stringify(data).replace(/[\r\n]+/g, ' ')
+                    });
+                    if (this.messages.length > MAX_MESSAGES) {
+                        this.messages.splice(0, this.messages.length - MAX_MESSAGES);
+                    }
+                    if (this.activeBottomTab !== 'messages') {
+                        this.unreadMessages += 1;
+                    }
+                    this.scrollMessagesToBottom();
+                },
+                // Docks the graph/messages panel to the right of the video instead of below it.
+                toggleSidePanel() {
+                    this.sidePanel = !this.sidePanel;
+                    this.updateURL();
+                },
+
+                // ── Timeline toolbar ──
+                resetTimeline() {
+                    this.uiTimeline.reset();
+                    this.tlFollowing = true;
+                },
+                toggleTimelineFollow() {
+                    this.tlFollowing = !this.tlFollowing;
+                    this.uiTimeline.following = this.tlFollowing;
+                },
+                setTimelineAxis(axis) {
+                    this.tlAxis = axis;
+                    this.uiTimeline.axis = axis;
+                },
+                setTimelineWindow(seconds) {
+                    this.tlWindow = seconds;
+                    this.uiTimeline.windowDuration = seconds;
+                },
+                downloadTimeline() {
+                    downloadFile('timeline.csv', this.uiTimeline.toCSV(), 'text/csv;charset=utf-8;');
+                },
+
                 mute() {
                     this.muted = !this.muted;
                     this.$refs.video.muted = this.muted;
                     log(this.muted ? 'MutePlayback' : 'UnmutePlayback').info();
                 },
-                pause() {
-                    clearTimeout(this.pauseVideo);
-                    this.pauseVideo = null;
-                    this.dump();
-                    if(this.player) {
-                        this.player.paused = !this.player.paused;
-                    }
-                },
-                leaveGoLive(event) {
-                    if ((event.buttons & 1) && this.player) {
-                        // trick to activate latency
-                        this.latencies.push(this.player.latency+"ms");
-                    }
-                },
                 goLive() {
-                    if(this.player) {
+                    if(this.player.running) {
                         this.player.goLive();
                     }
+                },
+
+                // ── Metrics ──
+                toggleLatencyMeasurements() {
+                    if (this.latencies.length) {
+                        this.latencies.length = 0;
+                        this.stats.get('Latency e2e')?.splice(0);
+                    } else if (this.player.running) {
+                        // A non-empty latency series is also the opt-in flag used by computeStats.
+                        this.latencies.push((this.player.latency || 0) + 'ms');
+                    }
+                    this._scheduleControls(true);
                 },
                 resetMetrics(all=false) {
                     this.uiStats.reset();
                     // Rebaseline the counters the Player reports cumulatively, so the chart
                     // shows what happened since this reset and not since the stream started.
-                    if (this.player) {
+                    if (this.player.running) {
                         const {skippedAudio, skippedVideo, stallCount} = this.player.computeStats();
-                        this.deltaStats = { skippedAudio, skippedVideo, stallCount, freezeCount: this.player.freezeCount };
+                        this.deltaStats = { skippedAudio, skippedVideo, stallCount };
                     }
                     this.trimStats(all);
                     if (all){
@@ -1112,14 +1535,46 @@
                         this.deltaStats = {};
                     }
                 },
+                // Drop the samples the chart no longer displays, or all of them when `all` is set
+                // (a new stream: the previous run's scale would flatten the new one).
+                trimStats(all = false) {
+                    const displayableCount = all ? 0 : this.uiStats.displayableCount;
+                    for (const [, values] of this.stats) {
+                        values.splice(0, Math.max(0, values.length - displayableCount));
+                    }
+                    this.times.splice(0, Math.max(0, this.times.length - displayableCount));
+                },
+                downloadStats() {
+                    let max = this.times.length;
+                    const headers = ['localTime', 'mediaTime'];
+                    for (const [header, values] of this.stats) {
+                        headers.push(header);
+                        max = Math.max(max, values.length);
+                    }
+                    let csv = headers.join(';');
+
+                    // Series are filled independently (a metric can start late) but all end on the
+                    // latest sample, so they are right-aligned and a late one leaves its first cells empty
+                    for (let i = 0; i < max; ++i) {
+                        csv += '\n';
+                        const { time, mediaTime } = this.times[i - (max - this.times.length)] ?? {};
+                        csv += (time || '') + ';' + (mediaTime || '') + ';';
+                        for (const [, values] of this.stats) {
+                            const value = values[i - (max - values.length)];
+                            csv += (value == null ? '' : parseFloat(value)) + ';';
+                        }
+                    }
+
+                    downloadFile(`wrts-stats-${downloadDate()}.csv`, csv, 'text/csv;charset=utf-8;');
+                },
 
                 dump() {
                     // Just here to debug binary generation when need
                     if(this.audioDump && this.audioDump.size()) {
-                        this.download("audio.mp4", this.audioDump.data(), 'video/mp4');
+                        downloadFile("audio.mp4", this.audioDump.data(), 'video/mp4');
                     }
                     if(this.videoDump && this.videoDump.size()) {
-                        this.download("video.mp4", this.videoDump.data(), 'video/mp4');
+                        downloadFile("video.mp4", this.videoDump.data(), 'video/mp4');
                     }
                 },
                 fullscreen() {
@@ -1163,33 +1618,29 @@
                     return this.playState === PlayState.STOPPED;
                 },
                 onVideoTrackChange() {
-                    if (this.player) {
+                    if (this.player.started) {
                         this.player.videoTrack = this.videoTrackId;
                     }
                 },
                 onAudioTrackChange() {
-                    if (this.player) {
+                    if (this.player.started) {
                         this.player.audioTrack = this.audioTrackId;
                     }
                 },
-                // `profileChanged` marks the call as coming from the profile <select> rather than
-                // from one of the buffer inputs, which is what tells '-manual-' to freeze the
-                // current automatic value instead of re-applying a stale one.
-                setBuffer(min, max, profileChanged = false) {
+                setBuffer(min, max, presetChanged = false) {
                     const hasMin = min !== '' && Number.isFinite(Number(min));
                     const hasMax = max !== '' && Number.isFinite(Number(max));
-                    const automatic = this.netProfile === '-auto-';
-                    let profile = this.netProfiles.get(this.netProfile);
+                    const automatic = this.netPreset === '-auto-';
+                    let preset = this.netPresets.get(this.netPreset);
 
                     if(automatic) {
-                        // The player owns the max here, only the min is ours to set
                         if(hasMin) {
                             this.bufferMin = Number(min);
                         }
                     } else if(hasMin || hasMax) {
                         // manual mode
-                        this.netProfile = '-manual-';
-                        profile = this.netProfiles.get(this.netProfile);
+                        this.netPreset = '-manual-';
+                        preset = this.netPresets.get(this.netPreset);
 
                         const minValue = hasMin ? Number(min) : Number(max);
                         const maxValue = hasMax ? Number(max) : Number(min);
@@ -1197,33 +1648,28 @@
                         this.bufferMax = Math.max(minValue, maxValue);
                     } else {
                         // preset mode
-                        if(profile[1] != null) {
-                            this.bufferMin = profile[1];
+                        if(preset[1] != null) {
+                            this.bufferMin = preset[1];
                         }
-                        if(profile[2] != null) {
-                            this.bufferMax = profile[2];
+                        if(preset[2] != null) {
+                            this.bufferMax = preset[2];
                         }
                     }
 
                     if (this.player) {
                         if(automatic) {
-                            // undefined hands the high limit back to the player's own tuning
                             this.player.bufferLimitHigh = undefined;
-                        } else if(profileChanged && this.netProfile === '-manual-') {
-                            // Leaving '-auto-' for '-manual-': pin whatever the tuning last reached.
-                            // Reading the getter and writing the number back is what turns it off.
-                            const tuned = this.player.bufferLimitHigh;
-                            this.player.bufferLimitHigh = tuned;
+                        } else if(presetChanged && this.netPreset === '-manual-') {
+                            this.player.bufferLimitHigh = this.player.bufferLimitHigh;
                         } else {
                             this.player.bufferLimitHigh = this.bufferMax;
                         }
                         this.player.bufferLimitLow = this.bufferMin;
-                        // read back the player's own correction
                         this.bufferMax = this.player.bufferLimitHigh;
                     }
 
                     // Display user description
-                    this.netDescription = profile[0];
+                    this.netDescription = preset[0];
                     if(!automatic) {
                         this.netDescription += '<br><strong>Expected buffering ≈ ' + (this.bufferMin + (this.bufferMax-this.bufferMin)/2) + 'ms</strong>';
                     }
@@ -1233,9 +1679,7 @@
                 updateURL() {
                     if (history.replaceState) {
                         let path = location.origin + location.pathname + '?stream=' + encodeURIComponent(this.buildStream()) + '&bufferMin=' + this.bufferMin;
-                        // A bufferMax in the URL means it was pinned, so leave it out in '-auto-'
-                        // mode (it also drives the '-manual-' switch when the page is reloaded).
-                        if(this.netProfile !== '-auto-') {
+                        if(this.netPreset !== '-auto-') {
                             path += '&bufferMax=' + this.bufferMax;
                         }
                         if(options.token != null) {
@@ -1263,7 +1707,6 @@
                             path += "&reliable";
                         }
                         if (options.combinable != null && !options.combinable) {
-                            console.log("combinable : ", options.combinable);
                             path += "&combinable=false";
                         }
                         if(options.dump) {
@@ -1300,12 +1743,12 @@
                 mutableReliability() {
                     if(this.sourceType === HTTPSource) {
                         // HTTP has no mutable reliability
-                        return this.player ? false : true;
+                        return !this.player?.running;
                     }
                     return true;
                 },
                 onReliable() {
-                    if (this.player) {
+                    if (this.player.started) {
                         this.player.reliable = !this.adaptiveFrameSkipping;
                     }
                     this.updateURL();

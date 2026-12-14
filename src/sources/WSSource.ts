@@ -13,6 +13,9 @@ import { Reader } from '../media/reader/Reader';
 
 /**
  * WebSocket Streaming
+ *
+ * @deprecated Use an https endpoint instead, played by {@link HTTPAdaptiveSource}. Will be removed in the next
+ * major version.
  */
 @Source.registerClass('wss', 'ws')
 export class WSSource extends Source {
@@ -21,6 +24,8 @@ export class WSSource extends Source {
 
     constructor(playing: IPlaying, params: Connect.Params) {
         super(playing, 'wss', params, Connect.Type.DIRECT_STREAMING);
+        // at error level, the only one shown by default
+        this.log('WSSource is deprecated and will be removed, use an https endpoint instead').error();
 
         this._rtt = 0;
         this._ws = new WebSocketReliable();
@@ -87,10 +92,10 @@ export class WSSource extends Source {
         }
     }
 
-    protected readMetadata(metadata: Metadata) {
+    protected async readMetadata(metadata: Metadata) {
         // fix currentTime with a ping estimation of the request
         metadata.liveTime += this._rtt / 2;
-        super.readMetadata(metadata);
+        await super.readMetadata(metadata);
     }
 
     protected newReader(params = { isStream: true }): Reader {

@@ -65,110 +65,112 @@
             </header>
 
             <div class="stage">
+                <div class="stage-main">
 
-                <!-- Video. No custom overlay here, unlike player.html: the dash.js control bar
-                    injects itself into this container and drives playback, seeking and volume. -->
-                <div class="player" ref="player">
+                    <!-- Video. No custom overlay here, unlike player.html: the dash.js control bar
+                        injects itself into this container and drives playback, seeking and volume. -->
+                    <div class="player" ref="player">
 
-                    <video autoplay id="video" ref="video" playsinline></video>
+                        <video autoplay id="video" ref="video" playsinline></video>
 
-                    <!-- Stopped → big Play | Starting → spinner -->
-                    <button class="player-action" title="Play" @click="play()" v-if="isStopped()">
-                        <i class="fas fa-play"></i>
-                    </button>
-                    <div class="player-action is-loading" v-else-if="isStarting()">
-                        <div class="ring"></div>
+                        <!-- Stopped → big Play | Starting → spinner -->
+                        <button class="player-action" title="Play" @click="play()" v-if="isStopped()">
+                            <i class="fas fa-play"></i>
+                        </button>
+                        <div class="player-action is-loading" v-else-if="isStarting()">
+                            <div class="ring"></div>
+                        </div>
+
+                        <div class="player-alert" v-if="streamError">
+                            <i class="fas fa-exclamation-triangle"></i>
+                            <div class="player-alert-body">
+                                <div class="player-alert-title">
+                                    <span class="player-alert-type" v-if="streamError.type">{{ streamError.type }}</span>
+                                    <span class="player-alert-name">{{ streamError.name }}</span>
+                                </div>
+                                <div class="player-alert-detail" v-if="streamError.detail">{{ streamError.detail }}</div>
+                                <div class="player-alert-fields" v-if="streamError.fields.length">
+                                    <span class="player-alert-field" v-for="f in streamError.fields" :key="f.label">
+                                        <strong>{{ f.label }}</strong>{{ f.value }}
+                                    </span>
+                                </div>
+                            </div>
+                            <button class="player-alert-x" @click="streamError = null"
+                                title="Dismiss" aria-label="Dismiss">
+                                <i class="fas fa-times"></i>
+                            </button>
+                        </div>
                     </div>
 
-                    <div class="player-alert" v-if="streamError">
-                        <i class="fas fa-exclamation-triangle"></i>
-                        <div class="player-alert-body">
-                            <div class="player-alert-title">
-                                <span class="player-alert-type" v-if="streamError.type">{{ streamError.type }}</span>
-                                <span class="player-alert-name">{{ streamError.name }}</span>
-                            </div>
-                            <div class="player-alert-detail" v-if="streamError.detail">{{ streamError.detail }}</div>
-                            <div class="player-alert-fields" v-if="streamError.fields.length">
-                                <span class="player-alert-field" v-for="f in streamError.fields" :key="f.label">
-                                    <strong>{{ f.label }}</strong>{{ f.value }}
-                                </span>
-                            </div>
+                    <!-- Track selects. They mirror dash.js, so picking a quality from the control
+                        bar's own menu is reflected here (and the other way round). -->
+                    <div class="row2 gap-panel">
+                        <div>
+                            <span class="lbl">Video track</span>
+                            <select class="sel" id="video-track-selection"
+                                :disabled="!isPlaying()"
+                                v-model="videoTrackId" @change="onVideoTrackChange()">
+                                <option :value="undefined" :key="videoTrack">AUTO — {{ videoTrack }}</option>
+                                <option v-for="[id, track] of videoTracks" :value="id">{{ track }}</option>
+                            </select>
                         </div>
-                        <button class="player-alert-x" @click="streamError = null"
-                            title="Dismiss" aria-label="Dismiss">
-                            <i class="fas fa-times"></i>
+                        <div>
+                            <span class="lbl">Audio track</span>
+                            <select class="sel" id="audio-track-selection"
+                                :disabled="!isPlaying()"
+                                v-model="audioTrackId" @change="onAudioTrackChange()">
+                                <option :value="undefined" :key="audioTrack">AUTO — {{ audioTrack }}</option>
+                                <option v-for="[id, track] of audioTracks" :value="id">{{ track }}</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <!-- Stream name (full width) -->
+                    <div class="stream-row gap-panel">
+                        <input class="inp" :disabled="!isStopped()"
+                            placeholder="StreamName(?id=accessToken) or manifest URL"
+                            type="text" v-model="stream" @keyup.enter="isStopped() && play()">
+                    </div>
+
+                    <!-- Controls. Play/pause, mute and fullscreen belong to the control bar,
+                        only what it has no equivalent for is here. -->
+                    <div class="ctrl-row ctrl-row-3 gap-panel">
+                        <button class="btn"
+                            :title="isStopped() ? 'Start playback' : 'Stop playback and release the player'"
+                            @click="play()">
+                            <i class="fas" :class="isStopped() ? 'fa-play' : 'fa-stop'"></i>
+                            {{ isStopped() ? 'Play' : 'Stop' }}
+                        </button>
+                        <button class="btn" title="Jump back to the live edge"
+                            :class="{ 'btn-red': isBehindLive }"
+                            :disabled="!isBehindLive"
+                            @click="goLive()">
+                            <i class="fas fa-rocket"></i>
+                            Live
+                        </button>
+                        <button class="btn" title="Clip and download a part of this stream"
+                            @click="openClip()">
+                            <i class="fas fa-scissors"></i>
+                            Clip
                         </button>
                     </div>
-                </div>
 
-                <!-- Track selects. They mirror dash.js, so picking a quality from the control
-                    bar's own menu is reflected here (and the other way round). -->
-                <div class="row2 gap-panel">
-                    <div>
-                        <span class="lbl">Video track</span>
-                        <select class="sel" id="video-track-selection"
-                            :disabled="!isPlaying()"
-                            v-model="videoTrackId" @change="onVideoTrackChange()">
-                            <option :value="undefined" :key="videoTrack">AUTO — {{ videoTrack }}</option>
-                            <option v-for="[id, track] of videoTracks" :value="id">{{ track }}</option>
-                        </select>
+                    <!-- Network profile + latency target (single compact row). -->
+                    <div class="net-row net-latency gap-panel">
+                        <div class="net-prof">
+                            <span class="lbl">Network profile</span>
+                            <select class="sel" v-model="netProfile" @change="setLatencyTarget()">
+                                <option :value="profil" v-for="[profil, _] of netProfiles">{{ profil }}</option>
+                            </select>
+                        </div>
+                        <div class="latency-target">
+                            <span class="lbl">Target latency (ms)</span>
+                            <input class="inp" type="number" min="0"
+                                required oninput="validity.valid||(value='');"
+                                v-model="latencyTarget" @change="setLatencyTarget(this.latencyTarget)">
+                        </div>
+                        <p class="net-desc" v-html="netDescription"></p>
                     </div>
-                    <div>
-                        <span class="lbl">Audio track</span>
-                        <select class="sel" id="audio-track-selection"
-                            :disabled="!isPlaying()"
-                            v-model="audioTrackId" @change="onAudioTrackChange()">
-                            <option :value="undefined" :key="audioTrack">AUTO — {{ audioTrack }}</option>
-                            <option v-for="[id, track] of audioTracks" :value="id">{{ track }}</option>
-                        </select>
-                    </div>
-                </div>
-
-                <!-- Stream name (full width) -->
-                <div class="stream-row gap-panel">
-                    <input class="inp" :disabled="!isStopped()"
-                        placeholder="StreamName(?id=accessToken) or manifest URL"
-                        type="text" v-model="stream" @keyup.enter="isStopped() && play()">
-                </div>
-
-                <!-- Controls. Play/pause, mute and fullscreen belong to the control bar,
-                    only what it has no equivalent for is here. -->
-                <div class="ctrl-row ctrl-row-3 gap-panel">
-                    <button class="btn"
-                        :title="isStopped() ? 'Start playback' : 'Stop playback and release the player'"
-                        @click="play()">
-                        <i class="fas" :class="isStopped() ? 'fa-play' : 'fa-stop'"></i>
-                        {{ isStopped() ? 'Play' : 'Stop' }}
-                    </button>
-                    <button class="btn" title="Jump back to the live edge"
-                        :class="{ 'btn-red': isBehindLive }"
-                        :disabled="!isBehindLive"
-                        @click="goLive()">
-                        <i class="fas fa-rocket"></i>
-                        Live
-                    </button>
-                    <button class="btn" title="Clip and download a part of this stream"
-                        @click="openClip()">
-                        <i class="fas fa-scissors"></i>
-                        Clip
-                    </button>
-                </div>
-
-                <!-- Network profile + latency target (single compact row). -->
-                <div class="net-row net-latency gap-panel">
-                    <div class="net-prof">
-                        <span class="lbl">Network profile</span>
-                        <select class="sel" v-model="netProfile" @change="setLatencyTarget()">
-                            <option :value="profil" v-for="[profil, _] of netProfiles">{{ profil }}</option>
-                        </select>
-                    </div>
-                    <div class="latency-target">
-                        <span class="lbl">Target latency (ms)</span>
-                        <input class="inp" type="number" min="0"
-                            required oninput="validity.valid||(value='');"
-                            v-model="latencyTarget" @change="setLatencyTarget(this.latencyTarget)">
-                    </div>
-                    <p class="net-desc" v-html="netDescription"></p>
                 </div>
 
                 <!-- Panel: graph / messages (docks bottom by default, or right on wide screens) -->

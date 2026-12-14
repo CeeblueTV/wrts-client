@@ -9,11 +9,13 @@ on:
       - opened
       - reopened
       - synchronize
+      - edited # re-lint a renamed PR title
 permissions:
   contents: read
   pull-requests: read
 jobs:
   lint:
+    if: github.event.action != 'edited'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@b4ffde65f46336ab88eb53be808477a3936bae11 # v4.1.1
@@ -24,3 +26,19 @@ jobs:
           node-version: 18
       - run: npm ci
       - run: npm run lint
+  pr-title:
+    # release PRs to main are merged with a merge commit, their title is never a header
+    if: github.event_name == 'pull_request' && github.base_ref != 'main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@b4ffde65f46336ab88eb53be808477a3936bae11 # v4.1.1
+      - uses: actions/setup-node@b39b52d1213e96004bfcb1c61a8a6fa8ab84f3e8 # v4.0.1
+        with:
+          cache: npm
+          node-version: 18
+      - run: npm ci
+      # a squash-merge uses the PR title as its header and appends " (#NN)"
+      - run: echo "$TITLE" | npx --no -- commitlint
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+          CI: 'false' # local limit (100), so the header fits CI's 110 after the suffix

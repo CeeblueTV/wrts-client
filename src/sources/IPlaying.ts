@@ -37,6 +37,23 @@ export enum BufferState {
 }
 
 /**
+ * Describes the causes of a playback constraint.
+ */
+export type PlaybackConstraint = {
+    /**
+     * Ratio of incoming video frames dropped by the renderer.
+     * `0` means no dropped frames and `1` means all frames are dropped.
+     */
+    droppedRatio: number;
+
+    /**
+     * Ratio of effective playback slowdown relative to the requested playback rate.
+     * `0` means the requested rate is reached and `1` means there is no playback progress.
+     */
+    slowdownRatio: number;
+};
+
+/**
  * Interface for real-time playback information
  */
 export interface IPlaying extends EventEmitter {
@@ -47,7 +64,8 @@ export interface IPlaying extends EventEmitter {
     onBufferState(oldState: BufferState): void;
 
     /**
-     * Event fire when buffer amount changes by a configured threshold
+     * Event fired once when the starting phase ends, then when the buffer amount changes by a fixed step or when the
+     * buffer state changes. Not fired during the starting phase
      * @event
      */
     onBufferChange(): void;
@@ -148,6 +166,11 @@ export interface IPlaying extends EventEmitter {
     get audioPerSecond(): number;
 
     /**
+     * Get the number of frame per second currently dropped by the renderer
+     */
+    get droppedFramePerSecond(): number;
+
+    /**
      * Gets the current playback rate.
      * A value of 1.0 represents real-time playback.
      */
@@ -160,16 +183,24 @@ export interface IPlaying extends EventEmitter {
     get playbackSpeed(): number;
 
     /**
-     * Get maximum resolution that the MBR algo can reach, undefined means no limit.
-     * Defaults to the value of {@link Media.screenResolution}
+     * Describes why the current playback appears to be constrained.
+     *
+     * Playback is considered constrained when either the dropped-frame ratio or,
+     * with enough media buffered, the playback slowdown ratio exceeds 5%.
+     *
+     * Returns `undefined` when playback is not constrained.
+     *
+     * This metric can be used as an additional input for the MBR logic, allowing
+     * rendition decisions to take local playback performance into account in
+     * addition to buffer/network conditions.
      */
-    get maximumResolution(): Media.Resolution | undefined;
+    get playbackConstraint(): PlaybackConstraint | undefined;
 
     /**
-     * Source is CMAF and passthrough it to MSE, it's a debugging mode
-     * activable when you set {@link Connect.Params.mediaExt} to 'cmaf'
+     * Get the effective maximum resolution that the MBR algo can reach, null means no limit.
+     * Defaults to the value of {@link Media.screenResolution}, or null if it cannot be determined
      */
-    get passthroughCMAF(): boolean | undefined;
+    get maximumResolution(): Media.Resolution | null;
 
     /**
      * Indicates whether tracks can be combined in the same request,

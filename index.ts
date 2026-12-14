@@ -25,13 +25,14 @@ export { MediaTrack } from './src/media/MediaTrack';
 export { Metadata } from './src/media/Metadata';
 export { ICMCD, CMCD, CMCDMode } from './src/media/CMCD';
 export { MediaKeysEngine, MediaKeysEngineError } from './src/media/keys/MediaKeysEngine';
+export { NormalizedMediaKeyCertificate } from './src/media/keys/MediaKeysConfig';
 
 // Sources
 export { Source, SourceError } from './src/sources/Source';
 export { HTTPAdaptiveSource } from './src/sources/HTTPAdaptiveSource';
 export { WSSource } from './src/sources/WSSource';
 export { HTTPSource } from './src/sources/HTTPSource';
-export { BufferState, IPlaying } from './src/sources/IPlaying';
+export { BufferState, IPlaying, PlaybackConstraint } from './src/sources/IPlaying';
 
 export { Player, PlayerError } from './src/Player';
 
