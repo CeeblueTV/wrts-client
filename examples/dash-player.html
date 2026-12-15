@@ -613,6 +613,7 @@
                         reader = new CMAFReader();
                         // Disable unused track-initialization events.
                         reader.onInitAllTracks = Util.EMPTY_FUNCTION;
+                        reader.onMessage = (name, _time, _duration, data) => this.pushMessage(name, data);
                         reader.onMetadata = metadata => {
                             for (const track of metadata.tracks.values()) {
                                 this._trackBandwidths[mediaType] = track.bandwidth;
@@ -668,6 +669,7 @@
                     this.resetTracks();
                     // reset stats!
                     this.resetMetrics(true);
+                    this.resetMessages();
                     this.resetTimeline();
                     // A new stream means new init segments, so start from fresh parsers
                     this._readers.clear();
