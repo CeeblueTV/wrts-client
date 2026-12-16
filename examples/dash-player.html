@@ -382,7 +382,7 @@
                 const host = options.host;
                 this.host = new NetAddress(host || location.host, 443);
                 this.stream = options.stream || '';
-                this.setLatencyTarget(Number(options.latencyTarget));
+                this.setLatencyTarget(Number(options.latencyTarget) || undefined);
 
                 const video = this.$refs.video;
 
