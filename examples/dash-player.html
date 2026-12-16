@@ -687,9 +687,9 @@
                     this.player.on(MediaPlayer.events.FRAGMENT_LOADING_COMPLETED, e => this._feedTimeline(e.request, e.response));
                     this.player.on(MediaPlayer.events.FRAGMENT_LOADING_PROGRESS, e => this._feedTimeline(e.request, e.response));
                     this.player.on(MediaPlayer.events.FRAGMENT_LOADING_ABANDONED, e => {
-                        // Half a segment is buffered in the parser and the switch means no more of it
-                        // is coming. Drop the reader rather than reset() it, which would also drop the
-                        // init tracks: the new representation sends its own init segment anyway.
+                        // Half a segment is buffered in the parser and no more of it is coming: drop the reader.
+                        // Keep cacheInitSegments off (the default) so dash.js re-requests the init segment after
+                        // an abort, and FRAGMENT_LOADING_COMPLETED delivers its moov to the new reader.
                         this._readers.delete(e.request?.mediaType);
                     });
                     this.player.on(MediaPlayer.events.QUALITY_CHANGE_RENDERED, e => this.onTrackChange(e.mediaType, e.newRepresentation));
