@@ -1,0 +1,932 @@
+<!doctype html>
+<!--
+    Copyright 2025 Ceeblue B.V.
+    This file is part of https://github.com/CeeblueTV/wrts-client which is released under GNU Affero General Public License.
+    See file LICENSE or go to https://spdx.org/licenses/AGPL-3.0-or-later.html for full license details.
+-->
+<html lang="en">
+    <head>
+        <title>Ceeblue DASH Player</title>
+        <meta charset="utf-8">
+        <meta content="width=device-width, initial-scale=1.0, viewport-fit=cover" name="viewport">
+        <meta name="color-scheme" content="light dark">
+
+        <link rel="icon" href="./assets/ceeblue-logo-32x32.png" sizes="32x32">
+        <link rel="icon" href="./assets/ceeblue-logo-192x192.png" sizes="192x192">
+
+        <link rel="preconnect" href="https://fonts.googleapis.com">
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+
+        <link href="./css/solid.css" rel="stylesheet">
+        <link href="./css/fontawesome.css" rel="stylesheet">
+        <link href="./css/main.css" rel="stylesheet">
+
+        <!-- dash.js control bar: the DASH-IF reference player's own UI. It brings the DVR
+            seekbar (so the stream can be time-shifted), the live indicator, play/pause,
+            volume, playback rate, quality/track/caption menus and fullscreen. Its icons
+            are Bootstrap Icons, which it expects the page to load.
+
+            This page loads dash.js 5.0.3 and the 5.2.1 control bar from the CDN. -->
+        <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1/font/bootstrap-icons.min.css" rel="stylesheet">
+        <link href="https://cdn.jsdelivr.net/npm/dashjs@5.2.1/contrib/controlbar/controlbar.css" rel="stylesheet">
+
+        <!-- Applies the stored theme before the first paint, must stay a classic script -->
+        <script src="./js/theme.js"></script>
+
+        <style>
+            /* Page-specific only, the rest of the design comes from css/main.css. */
+
+            /* The control bar exposes exactly two theming variables, map them on our tokens. */
+            .cb-controlbar {
+                --cb-accent: var(--accent);
+                --cb-danger: var(--err);
+                font-family: var(--f-body);
+            }
+
+            /* The control bar owns the bottom of the video, so dock the error banner to the
+               top instead of guessing a clearance from the bar's height. */
+            .player-alert { top: 10px; bottom: auto; }
+        </style>
+    </head>
+    <body>
+        <div class="shell" id="main" v-cloak>
+
+            <header class="hdr">
+                <img alt="Ceeblue" src="./assets/ceeblue-logo.png">
+                <h1>
+                    DASH <em>Player</em>
+                </h1>
+                <button class="theme-btn" :title="themeTooltip()" @click="cycleTheme()">
+                    <i class="fas" :class="themeIcon()"></i>
+                </button>
+            </header>
+
+            <div class="stage">
+                <div class="stage-main">
+
+                    <!-- Video. No custom overlay here, unlike player.html: the dash.js control bar
+                        injects itself into this container and drives playback, seeking and volume. -->
+                    <div class="player" ref="player">
+
+                        <video autoplay id="video" ref="video" playsinline></video>
+
+                        <!-- Stopped → big Play | Starting → spinner -->
+                        <button class="player-action" title="Play" @click="play()" v-if="isStopped()">
+                            <i class="fas fa-play"></i>
+                        </button>
+                        <div class="player-action is-loading" v-else-if="isStarting()">
+                            <div class="ring"></div>
+                        </div>
+
+                        <div class="player-alert" v-if="streamError">
+                            <i class="fas fa-exclamation-triangle"></i>
+                            <div class="player-alert-body">
+                                <div class="player-alert-title">
+                                    <span class="player-alert-type" v-if="streamError.type">{{ streamError.type }}</span>
+                                    <span class="player-alert-name">{{ streamError.name }}</span>
+                                </div>
+                                <div class="player-alert-detail" v-if="streamError.detail">{{ streamError.detail }}</div>
+                                <div class="player-alert-fields" v-if="streamError.fields.length">
+                                    <span class="player-alert-field" v-for="f in streamError.fields" :key="f.label">
+                                        <strong>{{ f.label }}</strong>{{ f.value }}
+                                    </span>
+                                </div>
+                            </div>
+                            <button class="player-alert-x" @click="streamError = null"
+                                title="Dismiss" aria-label="Dismiss">
+                                <i class="fas fa-times"></i>
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Track selects. They mirror dash.js, so picking a quality from the control
+                        bar's own menu is reflected here (and the other way round). -->
+                    <div class="row2 gap-panel">
+                        <div>
+                            <span class="lbl">Video track</span>
+                            <select class="sel" id="video-track-selection"
+                                :disabled="!isPlaying()"
+                                v-model="videoTrackId" @change="onVideoTrackChange()">
+                                <option :value="undefined" :key="videoTrack">AUTO — {{ videoTrack }}</option>
+                                <option v-for="[id, track] of videoTracks" :value="id">{{ track }}</option>
+                            </select>
+                        </div>
+                        <div>
+                            <span class="lbl">Audio track</span>
+                            <select class="sel" id="audio-track-selection"
+                                :disabled="!isPlaying()"
+                                v-model="audioTrackId" @change="onAudioTrackChange()">
+                                <option :value="undefined" :key="audioTrack">AUTO — {{ audioTrack }}</option>
+                                <option v-for="[id, track] of audioTracks" :value="id">{{ track }}</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <!-- Stream name (full width) -->
+                    <div class="stream-row gap-panel">
+                        <input class="inp" :disabled="!isStopped()"
+                            placeholder="StreamName(?id=accessToken) or manifest URL"
+                            type="text" v-model="stream" @keyup.enter="isStopped() && play()">
+                    </div>
+
+                    <!-- Controls. Play/pause, mute and fullscreen belong to the control bar,
+                        only what it has no equivalent for is here. -->
+                    <div class="ctrl-row ctrl-row-3 gap-panel">
+                        <button class="btn"
+                            :title="isStopped() ? 'Start playback' : 'Stop playback and release the player'"
+                            @click="play()">
+                            <i class="fas" :class="isStopped() ? 'fa-play' : 'fa-stop'"></i>
+                            {{ isStopped() ? 'Play' : 'Stop' }}
+                        </button>
+                        <button class="btn" title="Jump back to the live edge"
+                            :class="{ 'btn-red': isBehindLive }"
+                            :disabled="!isBehindLive"
+                            @click="goLive()">
+                            <i class="fas fa-rocket"></i>
+                            Live
+                        </button>
+                        <button class="btn" title="Clip and download a part of this stream"
+                            @click="openClip()">
+                            <i class="fas fa-scissors"></i>
+                            Clip
+                        </button>
+                    </div>
+
+                    <!-- Network profile + latency target (single compact row). -->
+                    <div class="net-row net-latency gap-panel">
+                        <div class="net-prof">
+                            <span class="lbl">Network profile</span>
+                            <select class="sel" v-model="netProfile" @change="setLatencyTarget()">
+                                <option :value="profil" v-for="[profil, _] of netProfiles">{{ profil }}</option>
+                            </select>
+                        </div>
+                        <div class="latency-target">
+                            <span class="lbl">Target latency (ms)</span>
+                            <input class="inp" type="number" min="0"
+                                required oninput="validity.valid||(value='');"
+                                v-model="latencyTarget" @change="setLatencyTarget(this.latencyTarget)">
+                        </div>
+                        <p class="net-desc" v-html="netDescription"></p>
+                    </div>
+                </div>
+
+                <!-- Panel: graph / messages (docks bottom by default, or right on wide screens) -->
+                <div class="stage-panel">
+                    <div class="tab-bar">
+                        <button class="tab-btn" :class="{ on: activeBottomTab === 'graph' }"
+                            @click="selectBottomTab('graph')">Graph</button>
+                        <button class="tab-btn" :class="{ on: activeBottomTab === 'messages' }"
+                            @click="selectBottomTab('messages')">
+                            Messages
+                            <span class="tab-badge" v-if="unreadMessages > 0">{{ unreadMessages }}</span>
+                        </button>
+                        <button class="tab-btn" :class="{ on: activeBottomTab === 'timeline' }"
+                            @click="selectBottomTab('timeline')">Timeline</button>
+                        <button class="layout-btn" :class="{ on: sidePanel }"
+                            :title="sidePanel ? 'Dock the panel to the bottom' : 'Dock the panel to the right (side-by-side)'"
+                            @click="toggleSidePanel()">
+                            <i class="fas fa-table-columns"></i>
+                        </button>
+                    </div>
+
+                    <div class="tab-body">
+                        <!-- Graph -->
+                        <div v-show="activeBottomTab === 'graph'">
+                            <ul class="stats-list" ref="stats"></ul>
+                            <div class="stats-actions" v-show="hasMetrics">
+                                <img alt="Reset" title="Reset incremental metrics and rescale the chart"
+                                    @click="resetMetrics()" src="./assets/reload.png">
+                                <img alt="Download CSV" title="Download metrics as a CSV file"
+                                    @click="downloadStats()" src="./assets/download.png">
+                            </div>
+                        </div>
+
+                        <!-- Messages -->
+                        <div v-show="activeBottomTab === 'messages'">
+                            <div class="msg-box" ref="messagesPanel">
+                                <div class="msg-empty" v-if="messages.length === 0">No data messages received yet.</div>
+                                <div v-for="(message, idx) in messages" :key="idx" class="msg-row">
+                                    <span class="msg-track">[{{ message.track }}]</span>
+                                    <span class="msg-time"> {{ message.receivedAt }} </span>{{ message.text }}
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Timeline (rendered by the UITimeline library widget into tl-box) -->
+                        <div v-show="activeBottomTab === 'timeline'">
+                            <div class="tl-toolbar">
+                                <button class="btn tl-followbtn" :class="tlFollowing ? 'on' : 'off'"
+                                    :title="tlFollowing ? 'Following the latest data — click to freeze, then drag the timeline to inspect the past' : 'Frozen — click to follow the latest data'"
+                                    @click="toggleTimelineFollow()">
+                                    <i class="fas" :class="tlFollowing ? 'fa-angles-right' : 'fa-lock'"></i>
+                                    <span>{{ tlFollowing ? 'Follow' : 'Frozen' }}</span>
+                                </button>
+                                <div class="tl-seg" title="Choose the time axis: stream timestamps (DTS) to spot desync, or wall-clock reception to spot late/slow tracks">
+                                    <button :class="{ on: tlAxis === 'media' }" @click="setTimelineAxis('media')">Media DTS</button>
+                                    <button :class="{ on: tlAxis === 'reception' }" @click="setTimelineAxis('reception')"
+                                        title="When dash.js supplies samples to the parser. Samples delivered together share a timestamp; these are not individual network arrival times.">Reception</button>
+                                </div>
+                                <div class="tl-seg" title="Visible time window">
+                                    <button v-for="w in tlWindows" :class="{ on: tlWindow === w }"
+                                        @click="setTimelineWindow(w)">{{ w }}s</button>
+                                </div>
+                                <button class="btn btn-icon" title="Download sequences as a CSV file"
+                                    @click="downloadTimeline()">
+                                    <i class="fas fa-download"></i>
+                                </button>
+                                <div class="tl-spacer"></div>
+                                <div class="tl-legend" title="Reception health: ratio of reception duration to media duration of each sequence">
+                                    <span>
+                                        <i class="dot" style="background:var(--ok)"></i>on time
+                                    </span>
+                                    <span>
+                                        <i class="dot" style="background:var(--warn)"></i>slow
+                                    </span>
+                                    <span>
+                                        <i class="dot" style="background:var(--err)"></i>congested
+                                    </span>
+                                </div>
+                            </div>
+                            <div class="tl-box" ref="timelineBox"></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Clip editor: clip-editor.html embedded as-is, it only needs the manifest URL -->
+            <div class="modal-back" v-if="clipSrc"></div>
+            <div class="modal-wrap" v-if="clipSrc" @click.self="closeClip()">
+                <div class="modal-box modal-clip">
+                    <button class="clip-x" title="Close the clip editor" @click="closeClip()">
+                        <i class="fas fa-times"></i>
+                    </button>
+                    <iframe class="clip-frame" title="Clip editor" allow="fullscreen" ref="clipFrame"
+                        :src="clipSrc"></iframe>
+                </div>
+            </div>
+
+            <!-- #main -->
+        </div>
+        <!-- .shell -->
+    </body>
+    <script type="module">
+        import { CMAFReader, Media, UITimeline, utils } from "../dist/wrts-client.bundle.js";
+        // Namespace import: the control bar reads the event maps off a `dashjs` global.
+        import * as dashjs from "https://cdn.jsdelivr.net/npm/dashjs@5.0.3/dist/modern/esm/dash.all.min.js";
+        // The control bar JS and CSS both use version 5.2.1.
+        import { ControlBar } from "https://cdn.jsdelivr.net/npm/dashjs@5.2.1/contrib/controlbar/ControlBar.js";
+        import { createApp } from 'https://cdn.jsdelivr.net/npm/vue@3/dist/vue.esm-browser.prod.js';
+        // Chrome shared with player.html: theme, tabs/messages, metrics export, layout
+        import {
+            PlayState, themeMixin, messagesMixin, sidePanelMixin, metricsMixin, timelineMixin,
+            normalizeError, setupDebugOverlay, logMediaEvents
+        } from "./js/common.js";
+        const { EpochTime, Util, NetAddress, LogLevel, log, UIMetrics, ByteRate } = utils;
+
+        window.dashjs = dashjs;
+        const { MediaPlayer } = dashjs;
+
+        log.level = LogLevel.INFO;
+
+        const options = Util.options();
+
+        // On-screen log overlay for on-device debugging. Append `?debugoverlay` to the URL.
+        if (options.debugoverlay) {
+            setupDebugOverlay();
+        }
+
+        // Media-time step, in seconds, above which a poll is a discontinuity rather than playback.
+        // Matches dash.js streaming.gaps.threshold: it never jumps a gap smaller than that, so
+        // nothing real is missed and playback-rate sampling noise never accumulates.
+        const DISCONTINUITY_THRESHOLD = 0.3;
+
+        // Latency drift, in ms, above the target beyond which catch-up won't reasonably recover
+        // and only a seek to live will: that's when the Live button becomes actionable.
+        const LIVE_DRIFT_THRESHOLD = 500;
+
+        // Detect if the browser is running on iOS. iPadOS 13+ reports MacIntel, so we also check for touch support.
+        const IS_IOS = /iPad|iPhone|iPod/.test(navigator.platform)
+            || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+
+        // So on iOS we replace dash.js catch-up with the wrts-client Player approach: hold one of three
+        // fixed rates and switch only when the latency leaves a band around the target.
+        const STEP_RATE_MIN = 0.90; 
+        const STEP_RATE_MAX = 1.10;
+        const STEP_MIN_BUFFER = 900; // ms, never speed up below it: that would only cause stalls
+        
+        // The vod manifest URL the clipper opens. If null, the clipper uses the current stream's manifest URL.
+        const CLIP_MANIFEST_URL = null;
+
+        // Timeline row per media type, not per mp4 track_id: every DASH representation is its own
+        // file numbered track_id 1, so keying by type keeps an ABR switch on the same row instead
+        // of forking it (and keeps video and audio from colliding on id 1).
+        const TIMELINE_ROW = { [Media.Type.VIDEO]: 1, [Media.Type.AUDIO]: 2 };
+
+        createApp({
+            mixins: [themeMixin, messagesMixin, sidePanelMixin, metricsMixin, timelineMixin],
+            data() {
+                return {
+                    playState: PlayState.STOPPED,
+                    stream: '',
+                    host: null,
+                    player: /** @type {import('dashjs').MediaPlayerClass | null} */ (null),
+                    latency: 0,
+                    latencyTarget: 0,
+                    // Off-screen frame grab, EpochTime decodes the e2e timestamp from its pixels
+                    canvas: document.createElement('canvas'),
+                    netDescription: "",
+                    // Incremental metrics, fed by the player events and reset on each play
+                    stalls: 0,
+                    // Targets are seconds behind live expressed in ms, not guaranteed e2e latency.
+                    // Sub-second targets require progressively flushed CMAF chunks and an MPD with
+                    // availabilityTimeComplete="false" and an appropriate availabilityTimeOffset.
+                    netProfiles: new Map([
+                        ['-manual-', [
+                            "Manually configure a latency target high enough to absorb the variations caused by network fluctuations.",
+                        ]],
+                        ['default', [
+                            "Follow the manifest's ServiceDescription latency or suggestedPresentationDelay, using dash.js default buffering and catch-up settings.",
+                        ]],
+                        ['ideal', [
+                            "Ideal network conditions for low latency: streamer and player are geographically close with minimal intermediary hops.",
+                            600
+                        ]],
+                        ['normal', [
+                            "A stable and reliable network between streamer and player, making their geographical distance negligible.",
+                            1000
+                        ]],
+                        ['distant', [
+                            "Streamer and player are significantly distant and/or the connection involves multiple intermediaries (e.g., VPNs, CDN providers).",
+                            2000
+                        ]],
+                        ['unstable', [
+                            "A resilient configuration designed for maximum stability even on challenging networks, prioritizing robustness over low latency.",
+                            4000
+                        ]],
+                    ]),
+                    netProfile: 'default',
+                    videoTracks: new Map(),
+                    videoTrack: 'Video',
+                    videoTrackId: undefined,
+                    audioTracks: new Map(),
+                    audioTrack: 'Audio',
+                    audioTrackId: undefined,
+                    streamError: null,
+                    sidePanel: options.sidePanel ? true : false, // dock the metrics panel to the right (large screens)
+                    // Iframe src while the clip modal is open, null when closed: also the open flag
+                    clipSrc: null
+                }
+            },
+            mounted() {
+                const host = options.host;
+                this.host = new NetAddress(host || location.host, 443);
+                this.stream = options.stream || '';
+                this.setLatencyTarget(Number(options.latencyTarget) || undefined);
+
+                const video = this.$refs.video;
+
+                // Debug: log raw <video> media events to diagnose freezes (append ?events to the URL).
+                if (options.events) {
+                    logMediaEvents(video);
+                }
+
+                const drawContext = this.canvas.getContext('2d');
+
+                // Stats to be displayed in the UI
+                const bandwidths = []; this.stats.set("Bandwidth", bandwidths);
+                const bufferAmounts = []; this.stats.set("Buffer", bufferAmounts);
+                const latencies = []; this.stats.set("Latency", latencies);
+                const e2eLatencies = []; this.stats.set("Latency e2e", e2eLatencies);
+                const playbackRates = []; this.stats.set("Playback rate", playbackRates);
+                const playbackSpeeds = []; this.stats.set("Playback speed", playbackSpeeds);
+                const fps = []; this.stats.set("Video FPS", fps);
+                const trackAudio = []; this.stats.set("Track audio", trackAudio);
+                const trackVideo = []; this.stats.set("Track video", trackVideo);
+                const stalls = []; this.stats.set("Stalls", stalls);
+
+                this.uiStats = new UIMetrics(this.$refs.stats);
+
+                // Timeline widget: owns its canvas/tooltip and render loop, fed by _feedTimeline().
+                // No playhead here: we read raw tfdt timestamps off the fragments, while dash.js
+                // shifts them by the period's presentationTimeOffset before appending, so
+                // video.currentTime is not in the same space as the DTS drawn on the media axis.
+                this.bindTimeline(new UITimeline(this.$refs.timelineBox));
+                // One CMAFReader per media type, rebuilt on each play (see _feedTimeline)
+                this._readers = new Map();
+                // Media type => average bandwidth (Bps) read from the init segment, see _feedTimeline
+                this._trackBandwidths = {};
+
+                let previousMeasurementTimestamp = null;
+                let previousPlaybackPosition = 0;
+                let previousFrames = 0;
+
+                let presentedFrames = 0;
+                const countFrame = (_, metadata) => {
+                    presentedFrames = metadata.presentedFrames;
+                    video.requestVideoFrameCallback(countFrame);
+                };
+                video.requestVideoFrameCallback?.(countFrame);
+
+                // Same measure as WRTS Source: fed by _feedTimeline() and averaged over the last GOP
+                this._recvBytes = new ByteRate(Media.MAX_GOP_DURATION);
+
+                this._stalling = false;
+                this._userSeek = false;
+                video.addEventListener('waiting', () => {
+
+                    if (this._stalling || video.seeking || !this.isPlaying()) {
+                        return;
+                    }
+                    this._stalling = true;
+                    ++this.stalls;
+                });
+                video.addEventListener('playing', () => { this._stalling = false; });
+
+                setInterval(() => {
+                    if (!this.isPlaying()) {
+                        // A stop or a restart breaks the continuity of the deltas below
+                        previousMeasurementTimestamp = null;
+                        this.latency = 0;
+                        this.uiStats.display(this.stats);
+                        return;
+                    }
+                    this.hasMetrics = true;
+                    const now = performance.now();
+                    const elapsedSeconds = previousMeasurementTimestamp === null
+                        ? 0
+                        : (now - previousMeasurementTimestamp) / 1000;
+                    // No delta available on the first poll after a (re)start
+                    const perSecond = delta => (elapsedSeconds ? delta / elapsedSeconds : 0);
+                    // A seek makes every media-time delta of this poll meaningless
+                    const seekOccurred = this._userSeek || video.seeking;
+                    this._userSeek = false;
+
+                    bandwidths.push(Math.round(this._recvBytes.value() * 8 / 1000) + "kbps");
+
+                    const buffer = Math.min(
+                        this.player.getTracksFor('audio').length ? this.player.getBufferLength('audio') : Infinity,
+                        this.player.getTracksFor('video').length ? this.player.getBufferLength('video') : Infinity
+                    );
+
+                    bufferAmounts.push((Number.isFinite(buffer) ? Math.round(buffer * 1000) : 0) + "ms");
+
+                    this.latency = Math.round(this.player.getCurrentLiveLatency() * 1000) || 0;
+                    latencies.push(this.latency + "ms");
+                    if (IS_IOS && !seekOccurred && !this._stalling) {
+                        this._stepPlaybackRate(buffer*1000);
+                    }
+
+                    const e2eLatency = EpochTime.getLatency(video, this.canvas, drawContext);
+                    if (e2eLatencies.length || (e2eLatency > 0 && e2eLatency < 0xFFFF)) {
+                        e2eLatencies.push(e2eLatency + "ms");
+                    }
+
+                    const playbackRate = this.player.getPlaybackRate() || 0;
+                    playbackRates.push(playbackRate.toFixed(2));
+
+                    const playbackPositionChange = video.currentTime - previousPlaybackPosition;
+                    // No delta on the first poll after a (re)start: the whole position would read as a jump
+                    const discontinuity = elapsedSeconds ? playbackPositionChange - elapsedSeconds * playbackRate : 0;
+                    const isDiscontinuous = Math.abs(discontinuity) > DISCONTINUITY_THRESHOLD;
+
+                    // A seek or a jump voids this poll's media-time delta: repeat the last value
+                    playbackSpeeds.push(seekOccurred || isDiscontinuous
+                        ? Math.max((playbackSpeeds.at(-1) ?? "0.00"),0)
+                        : perSecond(playbackPositionChange).toFixed(2));
+
+                    // Firefox has no requestVideoFrameCallback: fall back on the decode counter
+                    const frames = video.requestVideoFrameCallback
+                        ? presentedFrames
+                        : video.getVideoPlaybackQuality?.().totalVideoFrames ?? 0;
+                    fps.push(Math.max(0, perSecond(frames - previousFrames)).toFixed(2));
+
+                    trackAudio.push(((this._trackBandwidths.audio || 0) * 8 / 1000).toFixed() + "kbps");
+                    trackVideo.push(((this._trackBandwidths.video || 0) * 8 / 1000).toFixed() + "kbps");
+
+                    stalls.push(this.stalls);
+                    this.times.push({ time: new Date().toISOString(), mediaTime: video.currentTime });
+
+                    previousMeasurementTimestamp = now;
+                    previousPlaybackPosition = video.currentTime;
+                    previousFrames = frames;
+
+                    this.uiStats.display(this.stats);
+                }, 700);
+            },
+            computed: {
+                // Only offer the seek when we're further behind than the catch-up rate can absorb
+                isBehindLive() {
+                    return Boolean(this.player) && this.latency > Number(this.latencyTarget) + LIVE_DRIFT_THRESHOLD;
+                }
+            },
+            methods: {
+                manifestTarget() {
+                    return this.player?.isReady()
+                        ? Math.round(this.player.getTargetLiveDelay() * 1000) || 0
+                        : 0;
+                },
+
+                // Manifest URL: a full URL typed by the user is used as-is, otherwise build the
+                // Ceeblue CMAF/DASH path '/wrts/<stream>/index.mpd' on the configured host.
+                manifestURL(vod=false) {
+                    if (!this.stream) {
+                        this.stream = 'out+de1e6f7c-e5db-450b-9603-c3644274779b';
+                        log(`Set default Bunny stream ${this.stream}`).warn();
+                    }
+                    try {
+                        return new URL(this.stream).toString();
+                    } catch (_) {
+                        // StreamName(?id=accessToken)
+                        const found = this.stream.indexOf('?');
+                        const streamName = found < 0 ? this.stream : this.stream.substring(0, found);
+                        const accessToken = (found < 0 ? null : new URLSearchParams(this.stream.substring(found + 1)).get('id'))
+                            || options.token || options.id;
+                        const url = new URL(NetAddress.fixProtocol('https', this.host.toString()));
+                        url.pathname = (vod ? '/vod/' : '/wrts/') + streamName + '/index.mpd';
+                        if (accessToken) {
+                            url.searchParams.set('id', accessToken);
+                        }
+                        return url.toString();
+                    }
+                },
+
+                openClip() {
+                    const video = this.$refs.video;
+                    // Two soundtracks at once is unusable, mute ours while the editor is open
+                    this._clipMuted = !video.muted;
+                    if (this._clipMuted) {
+                        this.setMuted(true);
+                    }
+                    // If CLIP_MANIFEST_URL is null, we fallback to the current stream's manifest URL.
+                    this.clipSrc = './clip-editor.html?url='
+                        + encodeURIComponent(CLIP_MANIFEST_URL ?? this.manifestURL(true));
+                    // The editor signals us once the clip is written to disk: the user is done with
+                    // it, so close the modal and hand the page back to the live player. $refs is
+                    // read at message time, by when the iframe the v-if creates does exist.
+                    this._clipDownloaded = event => {
+                        if (event.origin === location.origin
+                            && event.source === this.$refs.clipFrame?.contentWindow
+                            && event.data?.type === 'clip-editor:downloaded') {
+                            this.closeClip();
+                        }
+                    };
+                    window.addEventListener('message', this._clipDownloaded);
+                },
+
+                closeClip() {
+                    this.clipSrc = null;
+                    window.removeEventListener('message', this._clipDownloaded);
+                    this._clipDownloaded = null;
+                    // Only undo the mute if we did it ourselves.
+                    if (this._clipMuted) {
+                        this.setMuted(false);
+                        this._clipMuted = false;
+                    }
+                },
+
+                // dash.js exposes no per-frame callback, but it does hand us the CMAF bytes it
+                // downloads. Parsing them with the library's own CMAFReader recovers the per-sample
+                // structure UITimeline needs (DTS, duration, size, keyframe flag).
+                //
+                // One reader per media type: video and audio are independent byte streams and must
+                // not be interleaved into a single parser. Both events carry a disjoint part of the
+                // stream, so both are fed: in low-latency chunked delivery dash.js emits each
+                // box-aligned chunk on FRAGMENT_LOADING_PROGRESS and only the tail on COMPLETED,
+                // while a whole-segment download reports nothing until COMPLETED. Feeding chunk by
+                // chunk timestamps when samples become available to this parser, not their exact
+                // network arrival time. XHR delivers the entire segment at once; Fetch can deliver
+                // multiple frames together too. Do not interpret these as per-frame network timings.
+                //
+                // Bandwidth is counted here too, as WRTS Source does: every chunk as it arrives, the window clipped on each video keyframe. 
+                _feedTimeline(request, bytes) {
+                    if (!bytes || !bytes.byteLength) {
+                        return;
+                    }
+                    this._recvBytes.addBytes(bytes.byteLength);
+                    const mediaType = request && request.mediaType;
+                    if (mediaType !== 'video' && mediaType !== 'audio') {
+                        return;
+                    }
+                    let reader = this._readers.get(mediaType);
+                    if (!reader) {
+                        reader = new CMAFReader();
+                        // Disable unused track-initialization events.
+                        reader.onInitAllTracks = Util.EMPTY_FUNCTION;
+                        reader.onMessage = (name, _time, _duration, data) => this.pushMessage(name, data);
+                        reader.onMetadata = metadata => {
+                            for (const track of metadata.tracks.values()) {
+                                this._trackBandwidths[mediaType] = track.bandwidth;
+                            }
+                        };
+                        // A media segment before its init segment has no track to attach to. That is
+                        // expected while recovering from an abandoned download, so warn rather than
+                        // surfacing it as a stream error.
+                        reader.onError = error => log('CMAFReader', mediaType, error).warn();
+                        reader.onSample = (type, _trackId, sample) => {
+                            const row = TIMELINE_ROW[type];
+                            if (row == null) {
+                                return;
+                            }
+                            if (type === Media.Type.VIDEO) {
+                                if (sample.isKeyFrame) {
+                                    this._recvBytes.clip();
+                                }
+                                this.uiTimeline.pushVideo(row, sample);
+                            } else {
+                                this.uiTimeline.pushAudio(row, sample);
+                            }
+                        };
+                        this._readers.set(mediaType, reader);
+                    }
+                    reader.read(bytes);
+                },
+
+                // Mute is the control bar's, keep its icon in sync when we drive it ourselves.
+                setMuted(muted) {
+                    this.$refs.video.muted = muted;
+                    if (this.controlBar) {
+                        this.controlBar.setMuted(muted);
+                    }
+                },
+
+                play() {
+                    if (this.player) {
+                        if (this.controlBar) {
+                            this.controlBar.destroy();
+                            this.controlBar = null;
+                        }
+                        this.player.destroy();
+                        this.player = null;
+                        // Clear the last displayed frame (destroy() only detaches the MediaSource)
+                        this.$refs.video.removeAttribute('src');
+                        this.$refs.video.load();
+                        this.playState = PlayState.STOPPED;
+                        this.resetTracks();
+                        return;
+                    }
+                    this.streamError = null;
+                    this.resetTracks();
+                    // reset stats!
+                    this.resetMetrics(true);
+                    this.resetMessages();
+                    this.resetTimeline();
+                    // A new stream means new init segments, so start from fresh parsers
+                    this._readers.clear();
+                    this._trackBandwidths = {};
+
+                    const url = this.manifestURL();
+                    log('Play DASH manifest', url).info();
+                    this.playState = PlayState.STARTING;
+
+                    const video = this.$refs.video;
+
+                    this.player = MediaPlayer().create();
+                    this.player.on(MediaPlayer.events.PLAYBACK_PLAYING, () => { this.playState = PlayState.PLAYING; });
+                    this.player.on(MediaPlayer.events.STREAM_INITIALIZED, () => this.onMetadata());
+                    this.player.on(MediaPlayer.events.FRAGMENT_LOADING_COMPLETED, e => this._feedTimeline(e.request, e.response));
+                    this.player.on(MediaPlayer.events.FRAGMENT_LOADING_PROGRESS, e => this._feedTimeline(e.request, e.response));
+                    this.player.on(MediaPlayer.events.FRAGMENT_LOADING_ABANDONED, e => {
+                        // Half a segment is buffered in the parser and no more of it is coming: drop the reader.
+                        // Keep cacheInitSegments off (the default) so dash.js re-requests the init segment after
+                        // an abort, and FRAGMENT_LOADING_COMPLETED delivers its moov to the new reader.
+                        this._readers.delete(e.request?.mediaType);
+                    });
+                    this.player.on(MediaPlayer.events.QUALITY_CHANGE_RENDERED, e => this.onTrackChange(e.mediaType, e.newRepresentation));
+                    // Every seek voids the media-time deltas, wherever it came from: the Live
+                    // button, the control bar's seekbar, or a dash.js gap jump.
+                    this.player.on(MediaPlayer.events.PLAYBACK_SEEKING, () => { this._userSeek = true; });
+                    this.player.on(MediaPlayer.events.ERROR, e => {
+                        const error = e.error || {};
+                        this.streamError = normalizeError({
+                            type: 'Dash',
+                            name: error.message || 'Playback error',
+                            detail: typeof error.data === 'object' ? JSON.stringify(error.data) : error.data || null,
+                            code: error.code
+                        });
+                        log('DASH error', error).error();
+                        // The manifest is refused for good (stream ended or unknown): stop the player
+                        // instead of letting dash.js refresh it forever, which restarts the server input
+                        // on every request. Error 25 = DOWNLOAD_ERROR_ID_MANIFEST, raised once its retries are exhausted.
+                        const status = error.data?.response?.status;
+                        if (error.code === 25 && status >= 400 && status < 500) {
+                            // Deferred: don't destroy the player from inside its own event dispatch
+                            const player = this.player;
+                            setTimeout(() => this.player === player && this.play());
+                        }
+                    });
+                    this.setLatencyTarget();
+
+                    // Time-shifting lives here: the control bar's seekbar spans the whole DVR
+                    // window (player.duration()), not just what is buffered, so a native
+                    // <video controls> scrubber could not reach it.
+                    this.controlBar = new ControlBar(this.player, video);
+                    this.controlBar.init(this.$refs.player);
+
+                    this.player.initialize(video, url, true);
+                },
+
+                // dash.js targets a single live delay
+                setLatencyTarget(target) {
+                    let profile;
+                    const numericTarget = Number(target);
+                    if(target !== undefined && target !== '' && Number.isFinite(numericTarget) && numericTarget >= 0) {
+                        // manual mode
+                        profile = this.netProfiles.entries().next().value;
+                        this.netProfile = profile[0];
+                        profile = profile[1];
+
+                        // Store it in the profile too: play() and the profile <select> call setLatencyTarget()
+                        // with no argument, and that path re-reads the target from the profile entry.
+                        profile[1] = this.latencyTarget = numericTarget;
+                    } else {
+                        // Manifest or predefined target
+                        profile = this.netProfiles.get(this.netProfile);
+                        this.latencyTarget = profile[1] ?? 0;
+                    }
+
+                    if (this.player) {
+                        const liveDelay = this.latencyTarget / 1000 || NaN;
+                        const manualDelay = Number.isFinite(liveDelay);
+                        // Keep the LoL+ slowdown threshold below the target so sub-second playback
+                        // can catch up. Also lower the default 300ms synthetic-stall threshold.
+                        // Reset every override when returning to the default profile (or manual 0).
+                        this.player.updateSettings({
+                            streaming: {
+                                delay: { liveDelay },
+                                buffer: {
+                                    lowLatencyStallThreshold: manualDelay ? Math.min(0.3, liveDelay / 10) : 0.3
+                                },
+                                liveCatchup: {
+                                    // Off on iOS, replaced by _stepPlaybackRate (see IS_IOS)
+                                    enabled: IS_IOS ? false : (manualDelay ? true : null),
+                                    maxDrift: manualDelay ? Math.max(0.3, Math.min(1.5, liveDelay)) : NaN,
+                                    playbackRate: {
+                                        min: manualDelay ? -0.05 : NaN,
+                                        max: manualDelay ? (liveDelay < 1 ? 0.35 : 0.15) : NaN
+                                    },
+                                    playbackBufferMin: manualDelay ? Math.min(0.5, liveDelay / 3) : 0.5,
+                                    mode: manualDelay
+                                        ? dashjs.Constants.LIVE_CATCHUP_MODE_LOLP
+                                        : dashjs.Constants.LIVE_CATCHUP_MODE_DEFAULT
+                                }
+                            }
+                        });
+                        if (!this.latencyTarget) {
+                            this.latencyTarget = this.manifestTarget();
+                        }
+                    }
+
+                    // Display user description
+                    this.netDescription = profile[0];
+                    this.netDescription += this.latencyTarget
+                        ? '<br><strong>Target latency ≈ ' + this.latencyTarget + 'ms</strong>'
+                        : '<br><strong>Target latency read from the manifest</strong>';
+                    this.updateURL();
+                },
+
+                updateURL() {
+                    const url = new URL(location.href);
+                    // Update the stream and latencyTarget query parameters to reflect the current configuration.
+                    url.searchParams.set('stream', this.stream);
+                    url.searchParams.set('latencyTarget', this.netProfiles.get(this.netProfile)[1] ?? 0);
+                    if (url.href !== location.href) {
+                        history.replaceState(history.state, '', url.href);
+                    }
+                },
+
+                resetMetrics(all = false) {
+                    this.uiStats.reset();
+                    // reset incremental metrics counters
+                    this.stalls = 0;
+                    this.trimStats(all);
+                    if (all) {
+                        this.hasMetrics = false;
+                        this._recvBytes.clear();
+                    }
+                },
+
+                goLive() {
+                    if (this.player) {
+                        this.player.seekToOriginalLive();
+                    }
+                },
+
+                // iOS catch-up (see IS_IOS), called on each metrics poll. Hysteresis: leave rate 1
+                // past ±STEP_MARGIN, come back to 1 only once the target is crossed, so the rate changes
+                // a few times per minute instead of several times per second.
+                _stepPlaybackRate(buffer) {
+                    const target = Number(this.latencyTarget);
+                    if (!target) {
+                        return; // manifest target not known yet
+                    }
+                    const STEP_MARGIN = Math.max(300, target * 0.25); // ms around the target latency before leaving rate 1. For 1200ms target 25% is 300ms.
+                    const drift = this.latency - target;
+                    const current = this.player.getPlaybackRate();
+                    let rate = current;
+                    if (drift > STEP_MARGIN) {
+                        rate = STEP_RATE_MAX;
+                    } else if (drift < -STEP_MARGIN) {
+                        rate = STEP_RATE_MIN;
+                    } else if ((rate > 1 && drift <= 0) || (rate < 1 && drift >= 0)) {
+                        rate = 1; // target crossed
+                    }
+                    if (rate > 1 && !(buffer > STEP_MIN_BUFFER)) {
+                        rate = 1;
+                    }
+                    if (rate !== current) {
+                        log(`Latency ${this.latency}ms (target ${target}ms), playback rate ${current} => ${rate}`).info();
+                        this.player.setPlaybackRate(rate);
+                    }
+                },
+
+                resetTracks() {
+                    this.audioTracks = new Map();
+                    this.audioTrack = 'Audio';
+                    this.audioTrackId = undefined;
+                    this.videoTracks = new Map();
+                    this.videoTrack = 'Video';
+                    this.videoTrackId = undefined;
+                },
+
+                onMetadata() {
+                    if (!this.latencyTarget) {
+                        this.latencyTarget = this.manifestTarget();
+                    }
+                    this.videoTracks = this.buildTracks('video');
+                    this.audioTracks = this.buildTracks('audio');
+                    for (const type of ['video', 'audio']) {
+                        const current = this.player.getCurrentRepresentationForType(type);
+                        if (current) {
+                            this.onTrackChange(type, current);
+                        }
+                    }
+                    if (this.controlBar) {
+                        this.controlBar.enable();
+                    }
+                    log(`onMetadata ${Util.stringify({ video: [...this.videoTracks.values()], audio: [...this.audioTracks.values()] })}`).info();
+                },
+
+                buildTracks(type) {
+                    const tracks = new Map();
+                    for (const representation of this.player.getRepresentationsByType(type)) {
+                        let name = representation.codecs || representation.id;
+                        if (type === 'video') {
+                            name += ` ${representation.width}x${representation.height} ${representation.frameRate}fps`;
+                        }
+                        tracks.set(representation.id, `${name} ${representation.bitrateInKbit.toFixed()}kbps`);
+                    }
+                    return tracks;
+                },
+
+                onTrackChange(type, representation) {
+                    const tracks = type === 'video' ? this.videoTracks : this.audioTracks;
+                    const label = tracks.get(representation.id);
+                    // dash.js is the source of truth for AUTO: the control bar's quality menu can
+                    // switch ABR off without going through our select.
+                    const id = this.player.getSettings()?.streaming?.abr?.autoSwitchBitrate?.[type] === false
+                        ? representation.id
+                        : undefined;
+                    if (type === 'video') {
+                        this.videoTrackId = id;
+                        this.videoTrack = label;
+                    } else {
+                        this.audioTrackId = id;
+                        this.audioTrack = label;
+                    }
+                    log(`onTrackChange ${type} ${label}`).info();
+                },
+
+                onVideoTrackChange() {
+                    this.setTrack('video', this.videoTrackId);
+                },
+
+                onAudioTrackChange() {
+                    this.setTrack('audio', this.audioTrackId);
+                },
+
+                setTrack(type, id) {
+                    if (!this.player) {
+                        return;
+                    }
+                    // A track change replaces the buffer, same treatment as a seek for the metrics
+                    this._userSeek = true;
+                    this.player.updateSettings({ streaming: { abr: { autoSwitchBitrate: { [type]: id == null } } } });
+                    if (id != null) {
+                        this.player.setRepresentationForTypeById(type, id);
+                    }
+                },
+
+                isPlaying() {
+                    return this.playState === PlayState.PLAYING;
+                },
+                isStarting() {
+                    return this.playState === PlayState.STARTING;
+                },
+                isStopped() {
+                    return this.playState === PlayState.STOPPED;
+                }
+            }
+        }).mount('#main');
+    </script>
+</html>

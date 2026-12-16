@@ -2,6 +2,8 @@
     Copyright 2025 Ceeblue B.V.
     This file is part of https://github.com/CeeblueTV/wrts-client which is released under GNU Affero General Public License.
     See file LICENSE or go to https://spdx.org/licenses/AGPL-3.0-or-later.html for full license details.
+
+    Shared by player.html and dash-player.html.
 */
 /* ── Design tokens ── */
 :root {
@@ -461,6 +463,8 @@ select option { background: var(--bg); color: var(--txt); }
     align-items: stretch;
 }
 .ctrl-row .btn, .ctrl-row .tog { width: 100%; justify-content: center; }
+/* dash-player.html — three controls, the DASH control bar owns mute and playback */
+.ctrl-row-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 
 /* Legend for the AFS* toggle. */
 .ctrl-note {
@@ -483,6 +487,14 @@ select option { background: var(--bg); color: var(--txt); }
 .net-row .net-prof { grid-area: profile; }
 .net-row .buf-min  { grid-area: bufmin; }
 .net-row .buf-max  { grid-area: bufmax; }
+.net-row .latency-target { grid-area: latencytarget; }
+/* dash-player.html — profile + latency target instead of buffer min/max */
+.net-row.net-latency {
+    grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
+    grid-template-areas:
+        'profile latencytarget'
+        'desc    desc';
+}
 .net-row .net-desc { grid-area: desc; }
 .net-row .lbl { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
@@ -770,6 +782,30 @@ body.modal-open { overflow: hidden; }
     flex-shrink: 0;
 }
 
+/* Clip editor, shown in an iframe: wider and taller than the form modals */
+.modal-clip { position: relative; max-width: 100%; height: calc(100vh - 40px); background: transparent; }
+.clip-frame {
+    flex: 1; width: 100%; border: 0;
+    border-radius: var(--r-lg);
+    background: transparent;
+}
+/* No modal header, the editor brings its own: the close button floats on the
+   corner, outside the iframe so it never covers the editor's own controls. */
+.clip-x {
+    position: absolute; top: -12px; right: -12px; z-index: 1;
+    width: 30px; height: 30px;
+    display: flex; align-items: center; justify-content: center;
+    background: var(--bg-e);
+    border: 1px solid var(--border-s);
+    border-radius: 50%;
+    color: var(--txt-2);
+    font-size: 12px;
+    cursor: pointer;
+    box-shadow: var(--shadow);
+    transition: all var(--t);
+}
+.clip-x:hover { background: var(--bg-h); color: var(--txt); }
+
 /* ── Scrollbars ── */
 ::-webkit-scrollbar { width: 6px; height: 6px; }
 ::-webkit-scrollbar-track { background: transparent; }
@@ -790,6 +826,12 @@ body.modal-open { overflow: hidden; }
             'profile profile'
             'desc    desc'
             'bufmin  bufmax';
+    }
+    .net-row.net-latency {
+        grid-template-areas:
+            'profile profile'
+            'desc    desc'
+            'latencytarget latencytarget';
     }
     .row2 { grid-template-columns: 1fr; }
     .rob-row { grid-template-columns: 1fr; }
