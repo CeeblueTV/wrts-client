@@ -36,8 +36,13 @@ export const themeMixin = {
         };
     },
     mounted() {
+        // An OS theme change overrides the stored choice, as in player.html.
         this._themeQuery = matchMedia('(prefers-color-scheme: dark)');
-        this._themeListener = () => this.applyTheme(true);
+        this._themeListener = e => {
+            this.theme = e.matches ? 'dark' : 'light';
+            localStorage.removeItem(THEME_KEY);
+            this.applyTheme();
+        };
         this._themeQuery.addEventListener('change', this._themeListener);
     },
     beforeUnmount() {
@@ -51,9 +56,8 @@ export const themeMixin = {
             localStorage.setItem(THEME_KEY, this.theme);
             this.applyTheme();
         },
-        applyTheme(systemChange = false) {
-            const dark = systemChange ? matchMedia('(prefers-color-scheme: dark)').matches : this.theme === 'dark';
-            document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+        applyTheme() {
+            document.documentElement.dataset.theme = this.theme === 'dark' ? 'dark' : 'light';
         },
         themeIcon() {
             return { light: 'fa-sun', dark: 'fa-moon' }[this.theme];
