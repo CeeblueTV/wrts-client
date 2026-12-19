@@ -731,6 +731,13 @@ export abstract class Source extends EventEmitter implements ICMCD {
             }
             return;
         }
+        // Drop fully overlapped samples before fixTimestamp(). A shorter duration still plays the full audio frame.
+        if (!this._passthroughCMAF && sample.time + sample.duration <= this._audioTime) {
+            this.log(
+                `Dropped fully overlapped audio sample on track ${trackId}, ${sample.time}ms + ${sample.duration}ms <= ${this._audioTime}ms`
+            ).warn();
+            return;
+        }
         this._audioPerSecond.addBytes(1);
         // Inform audio skip
         if (this._audioTime >= 0 && sample.time > this._audioTime) {
