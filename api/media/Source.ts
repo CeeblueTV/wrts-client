@@ -15,6 +15,7 @@ import { Connect, Util, EventEmitter, ByteRate, ILog, WebSocketReliableError, CM
 import { MediaTrack } from '../media/MediaTrack';
 
 const TIMESTAMP_HOLE_TOLERANCE = 7; // ms of timestamp acceptable
+const MAX_TIMESTAMP_OVERLAP = 1000; // ms
 
 export type SourceError =
     /**
@@ -29,6 +30,10 @@ export type SourceError =
      * Represents a Malformed payload error
      */
     | { type: 'SourceError'; name: 'Malformed payload'; detail: string }
+    /**
+     * An audio or video sample starts more than one second before the expected timestamp.
+     */
+    | { type: 'SourceError'; name: 'Timestamp discontinuity'; detail: string }
     /**
      * Represents a Stream Resource unavailable
      */
@@ -731,6 +736,14 @@ export abstract class Source extends EventEmitter implements ICMCD {
             }
             return;
         }
+        // Drop fully overlapped samples before fixTimestamp(). A shorter duration still plays the full audio frame.
+        const overlap = this._audioTime - sample.time;
+        if (!this._passthroughCMAF && overlap <= MAX_TIMESTAMP_OVERLAP && sample.time + sample.duration <= this._audioTime) {
+            this.log(
+                `Dropped fully overlapped audio sample on track ${trackId}, ${sample.time}ms + ${sample.duration}ms <= ${this._audioTime}ms`
+            ).warn();
+            return;
+        }
         this._audioPerSecond.addBytes(1);
         // Inform audio skip
         if (this._audioTime >= 0 && sample.time > this._audioTime) {
@@ -738,7 +751,9 @@ export abstract class Source extends EventEmitter implements ICMCD {
         }
         // Fix timestamp
         this._audioTime = this.fixTimestamp(Media.Type.AUDIO, trackId, this._audioTime, sample);
-        this.onAudio(trackId, sample);
+        if (!this._closed) {
+            this.onAudio(trackId, sample);
+        }
     }
 
     /**
@@ -769,6 +784,9 @@ export abstract class Source extends EventEmitter implements ICMCD {
         }
         // Fix timestamp
         this._videoTime = this.fixTimestamp(Media.Type.VIDEO, trackId, this._videoTime, sample);
+        if (this._closed) {
+            return;
+        }
 
         if (sample.isKeyFrame) {
             // compute an average on each GOP
@@ -850,6 +868,15 @@ export abstract class Source extends EventEmitter implements ICMCD {
     protected fixTimestamp(type: Media.Type, trackId: number, currentTime: number, sample: Media.Sample): number {
         // Fix current time to be continuous and always increasing
         const delta = currentTime >= 0 ? sample.time - currentTime : 0;
+        // Timed events can overlap across data tracks that share the same clock.
+        if (type !== Media.Type.DATA && delta < -MAX_TIMESTAMP_OVERLAP) {
+            this.close({
+                type: 'SourceError',
+                name: 'Timestamp discontinuity',
+                detail: `${Media.typeToString(type)} track ${trackId} expected ${currentTime}ms but received ${sample.time}ms`
+            });
+            return currentTime;
+        }
         if (delta) {
             if (type === Media.Type.DATA ? delta < 0 : type !== Media.Type.AUDIO || delta < TIMESTAMP_HOLE_TOLERANCE) {
                 // Data: Fix only data when overlaps
